@@ -108,6 +108,7 @@ export default function Navbar({
     { id: 'home', label: 'Inicio' },
     { id: 'movies', label: 'Películas' },
     { id: 'series', label: 'Series' },
+    { id: 'channels', label: 'TV de cable' },
     { id: 'brands', label: 'Estudios' },
     { id: 'trending', label: 'Tendencias' },
     { id: 'mylist', label: 'Mi Lista', count: myListCount },
@@ -142,46 +143,38 @@ export default function Navbar({
               onClick={() => { setActiveTab('home'); clearSearch(); }}
               className="flex items-center space-x-2 sm:space-x-2.5 cursor-pointer select-none group shrink-0 active:scale-95 transition-transform"
             >
-              <div className="btn-shimmer w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-netflix-red via-red-600 to-rose-700 flex items-center justify-center shadow-[0_4px_24px_rgba(229,9,20,0.65)] border border-white/25 transition-all shrink-0">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-netflix-red flex items-center justify-center ring-1 ring-white/20 shrink-0">
                 <Film className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
               </div>
               <div className={`${searchOpen || searchQuery ? 'hidden sm:flex' : 'flex'} items-center space-x-2`}>
-                <span className="logo-font text-xl sm:text-3xl font-black text-white tracking-wider leading-none drop-shadow-md">
+                <span className="logo-font text-[22px] sm:text-[28px] text-white tracking-[0.08em] leading-none">
                   CINE<span className="text-netflix-red">FLEX</span>
-                </span>
-                <span className="hidden xl:inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[9px] font-black text-emerald-300 tracking-wider uppercase shadow-[0_0_15px_rgba(16,185,129,0.2)]">
-                  <span className="flex items-end space-x-0.5 h-3">
-                    <span className="w-0.5 bg-emerald-400 rounded-full eq-bar-1" />
-                    <span className="w-0.5 bg-emerald-400 rounded-full eq-bar-2" />
-                    <span className="w-0.5 bg-emerald-400 rounded-full eq-bar-3" />
-                  </span>
-                  <span>8 SERVIDORES 4K</span>
                 </span>
               </div>
             </div>
 
             {/* Desktop Navigation Links — Apple TV+ Liquid Glass Pill Dock */}
-            <div className="hidden lg:flex items-center space-x-1 bg-[#0b0b14]/80 backdrop-blur-2xl border border-white/[0.12] rounded-full p-1 text-xs font-semibold shadow-[0_8px_30px_rgba(0,0,0,0.6)]">
+            <div className="hidden lg:flex items-center gap-0.5 bg-white/[0.06] backdrop-blur-2xl ring-1 ring-white/10 rounded-full p-1 text-[13px] font-medium">
               {navItems.map((item) => {
                 const isActive = activeTab === item.id && !searchQuery;
                 return (
                   <button
                     key={item.id}
                     onClick={() => { setActiveTab(item.id); clearSearch(); }}
-                    className={`relative px-4 py-1.5 rounded-full transition-colors flex items-center space-x-1.5 cursor-pointer ${
-                      isActive ? 'text-white font-bold' : 'text-white/75 hover:text-white'
+                    className={`relative px-3.5 xl:px-4 py-1.5 rounded-full transition-colors flex items-center gap-1.5 cursor-pointer ${
+                      isActive ? 'text-black font-semibold' : 'text-white/70 hover:text-white hover:bg-white/[0.06]'
                     }`}
                   >
                     {isActive && (
                       <motion.div 
                         layoutId="activeNavIndicator"
-                        className="absolute inset-0 bg-gradient-to-r from-netflix-red to-rose-600 rounded-full shadow-[0_4px_18px_rgba(229,9,20,0.5)] border border-white/20"
+                        className="absolute inset-0 bg-white rounded-full"
                         transition={{ type: "spring", stiffness: 420, damping: 32 }}
                       />
                     )}
                     <span className="relative z-10">{item.label}</span>
                     {item.count > 0 && (
-                      <span className={`relative z-10 text-[10px] font-bold px-1.5 py-0.2 rounded-full ${
+                      <span className={`relative z-10 min-w-[18px] text-center text-[10px] font-bold px-1.5 py-px rounded-full tabular-nums ${
                         isActive ? 'bg-black text-white' : 'bg-netflix-red text-white'
                       }`}>
                         {item.count}
@@ -200,8 +193,8 @@ export default function Navbar({
             <div 
               className={`relative flex items-center transition-all duration-200 ${
                 searchOpen || searchQuery 
-                  ? 'w-48 sm:w-64 md:w-72 bg-[#14141f] border border-white/25 rounded-full px-3 py-1.5 shadow-2xl' 
-                  : 'w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] justify-center cursor-pointer shrink-0 active:scale-95'
+                  ? 'w-48 sm:w-64 md:w-72 h-9 bg-white/[0.1] backdrop-blur-2xl ring-1 ring-white/25 rounded-full px-3 shadow-2xl' 
+                  : 'w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] ring-1 ring-white/10 justify-center cursor-pointer shrink-0 active:scale-95'
               }`}
               onClick={() => {
                 if (!searchOpen) setSearchOpen(true);
@@ -240,10 +233,10 @@ export default function Navbar({
             {!isStandalonePwa && !(searchOpen || searchQuery) && (
               <button
                 onClick={handleInstallPwaClick}
-                className="flex items-center space-x-1.5 px-2.5 sm:px-3.5 h-9 rounded-full bg-netflix-red/20 hover:bg-netflix-red/30 text-white text-[11px] sm:text-xs font-bold border border-netflix-red/40 transition-all shrink-0 cursor-pointer active:scale-95"
+                className="flex items-center gap-1.5 px-3 sm:px-3.5 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white text-[11px] sm:text-xs font-semibold ring-1 ring-white/10 transition-colors shrink-0 cursor-pointer active:scale-95"
                 title="Instalar aplicación Cineflex 4K (PWA Android / iOS)"
               >
-                <Download className="w-3.5 h-3.5 text-netflix-red shrink-0" />
+                <Download className="w-3.5 h-3.5 shrink-0" />
                 <span>App</span>
               </button>
             )}
@@ -252,7 +245,7 @@ export default function Navbar({
             {onOpenCastModal && (
               <button 
                 onClick={onOpenCastModal}
-                className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-white/85 hover:text-white border border-white/[0.12] transition-all flex items-center justify-center shrink-0 cursor-pointer active:scale-95"
+                className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white/85 hover:text-white ring-1 ring-white/10 transition-colors flex items-center justify-center shrink-0 cursor-pointer active:scale-95"
                 title="Transmitir a Smart TV (AirPlay / Chromecast)"
               >
                 <Cast className="w-4 h-4" />
@@ -262,10 +255,9 @@ export default function Navbar({
             {/* Profile Switcher Menu */}
             <div className="relative shrink-0">
               <motion.div 
-                whileHover={{ scale: 1.04 }}
                 whileTap={{ scale: 0.96 }}
                 onClick={() => setShowProfileMenu(!showProfileMenu)}
-                className="flex items-center space-x-1.5 cursor-pointer bg-white/[0.06] hover:bg-white/[0.12] p-1 pr-2.5 rounded-full border border-white/[0.1] transition-colors"
+                className="flex items-center gap-1.5 cursor-pointer bg-white/[0.06] hover:bg-white/[0.12] p-1 pr-2.5 rounded-full ring-1 ring-white/10 transition-colors"
               >
                 <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-netflix-red to-rose-600 flex items-center justify-center font-bold text-xs text-white">
                   {currentProfile[0]}
@@ -276,12 +268,14 @@ export default function Navbar({
               <AnimatePresence>
                 {showProfileMenu && (
                   <motion.div 
-                    initial={{ opacity: 0, scale: 0.9, y: 10 }}
+                    initial={{ opacity: 0, scale: 0.96, y: -6 }}
                     animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.9, y: 10 }}
-                    className="absolute right-0 top-12 w-64 bg-[#101018]/95 backdrop-blur-2xl border border-white/15 rounded-2xl p-3 shadow-2xl z-50 space-y-2"
+                    exit={{ opacity: 0, scale: 0.96, y: -6 }}
+                    transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                    style={{ transformOrigin: 'top right' }}
+                    className="absolute right-0 top-12 w-64 bg-[#121219]/95 backdrop-blur-2xl ring-1 ring-white/10 rounded-2xl p-2 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.9)] z-50 space-y-1.5"
                   >
-                    <div className="text-[11px] font-black uppercase tracking-wider text-gray-400 px-2 py-1 border-b border-white/10 flex items-center justify-between">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-white/45 px-2 pt-1.5 pb-2 border-b border-white/[0.08] flex items-center justify-between">
                       <span>Cambiar Perfil</span>
                       <span className="text-[9px] text-emerald-400">0% Ads</span>
                     </div>
@@ -295,26 +289,26 @@ export default function Navbar({
                             setShowProfileMenu(false);
                           }}
                           className={`w-full flex items-center justify-between p-2 rounded-xl transition-colors ${
-                            currentProfile === p.name ? 'bg-white/15 text-white' : 'hover:bg-white/5 text-gray-300'
+                            currentProfile === p.name ? 'bg-white/[0.1] text-white' : 'hover:bg-white/[0.05] text-white/75'
                           }`}
                         >
                           <div className="flex items-center space-x-2.5">
-                            <div className={`w-7 h-7 rounded-md bg-gradient-to-tr ${p.color} flex items-center justify-center font-black text-xs text-white`}>
+                            <div className={`w-8 h-8 rounded-lg bg-gradient-to-tr ${p.color} flex items-center justify-center font-bold text-xs text-white`}>
                               {p.name[0]}
                             </div>
-                            <span className="font-bold text-xs">{p.name}</span>
+                            <span className="font-semibold text-[13px]">{p.name}</span>
                           </div>
-                          <span className="text-[10px] text-gray-400 font-medium">{p.badge}</span>
+                          <span className="text-[10px] text-white/40">{p.badge}</span>
                         </button>
                       ))}
                     </div>
 
-                    <div className="border-t border-white/10 pt-2 space-y-1 text-xs">
-                      <div className="px-2 py-1 text-[11px] text-emerald-400 font-bold flex items-center space-x-1.5">
+                    <div className="border-t border-white/[0.08] pt-1.5 space-y-1 text-xs">
+                      <div className="px-2 py-1 text-[11px] text-white/60 font-medium flex items-center gap-1.5">
                         <Volume2 className="w-3.5 h-3.5" />
                         <span>Audio: Español Latino Directo</span>
                       </div>
-                      <div className="px-2 py-1 text-[11px] text-amber-400 font-bold flex items-center space-x-1.5">
+                      <div className="px-2 py-1 text-[11px] text-white/60 font-medium flex items-center gap-1.5">
                         <Zap className="w-3.5 h-3.5" />
                         <span>Anti-CAM: Master 4K Digital</span>
                       </div>
@@ -323,13 +317,13 @@ export default function Navbar({
                           setShowProfileMenu(false);
                           onOpenAdBlockModal?.();
                         }}
-                        className="w-full px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 font-bold text-xs flex items-center justify-between transition-colors"
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-white/[0.06] text-white/90 font-medium text-xs flex items-center justify-between transition-colors"
                       >
                         <span className="flex items-center space-x-1.5">
                           <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
                           <span>CineShield™ AdBlock</span>
                         </span>
-                        <span className="bg-emerald-500/20 px-1.5 py-0.5 rounded font-mono text-[9px]">
+                        <span className="bg-emerald-500/15 text-emerald-300 px-1.5 py-0.5 rounded-md tabular-nums text-[10px] font-semibold">
                           {blockedAdsCount}
                         </span>
                       </button>
@@ -338,10 +332,10 @@ export default function Navbar({
                           setShowProfileMenu(false);
                           handleInstallPwaClick();
                         }}
-                        className="w-full mt-1 px-2.5 py-2 rounded-xl bg-netflix-red/20 hover:bg-netflix-red/30 border border-netflix-red/40 text-white font-bold text-xs flex items-center justify-center space-x-1.5 transition-colors"
+                        className="w-full mt-1 px-2.5 py-2 rounded-xl bg-white text-black hover:bg-white/85 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
                       >
-                        <Download className="w-3.5 h-3.5 text-netflix-red" />
-                        <span>Instalar App PWA</span>
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Instalar app</span>
                       </button>
                     </div>
                   </motion.div>
@@ -438,7 +432,7 @@ export default function Navbar({
                 </span>
                 <button
                   onClick={() => setShowPwaGuideModal(false)}
-                  className="px-5 py-2 rounded-xl bg-netflix-red hover:bg-red-700 text-white font-black text-xs transition-all"
+                  className="px-5 py-2 rounded-full bg-white hover:bg-white/85 text-black font-semibold text-xs transition-colors"
                 >
                   Entendido
                 </button>

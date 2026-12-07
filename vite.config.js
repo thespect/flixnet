@@ -41,7 +41,7 @@ function unpackPackerCode(packedHtml) {
 }
 
 // Extractor Ultra-Rápido de Streams HLS (.m3u8) Directos en Español Latino (LAT) y Castellano (ESP) desde Embed69
-// NUNCA incluye streams en inglés (SUB) para garantizar 100% audio en Español
+// Las versiones subtituladas se identifican por separado del doblaje.
 async function extractEmbed69LatinoStreams(imdbId, isTv = false, season = 1, episode = 1) {
   if (!imdbId || !String(imdbId).startsWith('tt')) return { streams: [], latinoSources: [] };
   const epPadded = String(episode).padStart(2, '0');
@@ -58,24 +58,30 @@ async function extractEmbed69LatinoStreams(imdbId, isTv = false, season = 1, epi
     if (!res.ok) return { streams: [], latinoSources: [] };
     const html = await res.text();
 
-    const challenge = (html.match(/POW_CHALLENGE\s*=\s*'([^']+)'/) || [])[1];
-    const difficulty = parseInt((html.match(/POW_DIFFICULTY\s*=\s*(\d+)/) || [])[1] || '3', 10);
-    const salt = (html.match(/POW_SALT\s*=\s*'([^']+)'/) || [])[1];
     const dataLinkMatch = html.match(/let\s+dataLink\s*=\s*(\[[\s\S]*?\]);/);
-
-    if (!challenge || !salt || !dataLinkMatch) return { streams: [], latinoSources: [] };
+    if (!dataLinkMatch) return { streams: [], latinoSources: [] };
     const dataLink = JSON.parse(dataLinkMatch[1]);
     if (!Array.isArray(dataLink) || dataLink.length === 0) return { streams: [], latinoSources: [] };
 
-    // Resolver PoW de Embed69 (~1ms en Node)
-    const prefix = '0'.repeat(Math.min(difficulty, 5));
-    let nonce = 0;
-    while (nonce < 500000) {
-      const h = crypto.createHash('sha256').update(challenge + nonce).digest('hex');
-      if (h.startsWith(prefix)) break;
-      nonce++;
+    const linkChallenge = html.match(/LINK_CHALLENGE\s*=\s*['"]([^'"]+)['"]/)?.[1];
+    const linkSalt = html.match(/LINK_SALT\s*=\s*['"]([^'"]+)['"]/)?.[1];
+    let keyInput = linkChallenge && linkSalt ? linkChallenge + linkSalt : null;
+    if (!keyInput) {
+      const challenge = html.match(/POW_CHALLENGE\s*=\s*'([^']+)'/)?.[1];
+      const salt = html.match(/POW_SALT\s*=\s*'([^']+)'/)?.[1];
+      const difficulty = Number(html.match(/POW_DIFFICULTY\s*=\s*(\d+)/)?.[1]);
+      if (!challenge || !salt || difficulty < 1 || difficulty > 5) return { streams: [], latinoSources: [] };
+
+      const prefix = '0'.repeat(difficulty);
+      for (let nonce = 0; nonce < 500000; nonce++) {
+        if (crypto.createHash('sha256').update(challenge + nonce).digest('hex').startsWith(prefix)) {
+          keyInput = challenge + nonce + salt;
+          break;
+        }
+      }
+      if (!keyInput) return { streams: [], latinoSources: [] };
     }
-    const aesKey = crypto.createHash('sha256').update(challenge + nonce + salt).digest();
+    const aesKey = crypto.createHash('sha256').update(keyInput).digest();
 
     const decryptLink = (b64) => {
       try {
@@ -83,7 +89,7 @@ async function extractEmbed69LatinoStreams(imdbId, isTv = false, season = 1, epi
         const iv = raw.subarray(0, 16);
         const ct = raw.subarray(16);
         const decipher = crypto.createDecipheriv('aes-256-cbc', aesKey, iv);
-        return Buffer.concat([decipher.update(ct), decipher.final()]).toString('utf8');
+        return Buffer.concat([decipher.update(ct), decipher.final()]).toString('utf8').replace(/`/g, '').trim();
       } catch {
         return null;
       }
@@ -91,29 +97,15 @@ async function extractEmbed69LatinoStreams(imdbId, isTv = false, season = 1, epi
 
     const latinoSources = [];
 
-    // Priorizar EXCLUSIVAMENTE Español Latino (LAT) y Castellano (ESP); solo usar SUB si el título aún no tiene doblaje en español
-    const spanishGroups = dataLink.filter((langGroup) => {
-      const langRaw = String(langGroup.video_language || '').toUpperCase();
-      return langRaw.includes('LAT') || langRaw.includes('ESP') || langRaw.includes('CAST');
-    });
-
-    const latGroups = spanishGroups.filter((g) => String(g.video_language || '').toUpperCase().includes('LAT'));
-    const activeGroups = latGroups.length > 0
-      ? latGroups.slice(0, 1)
-      : spanishGroups.length > 0
-        ? spanishGroups.slice(0, 1)
-        : dataLink.slice(0, 1);
+    const activeGroups = dataLink.filter(({ video_language }) => /LAT|ESP|CAST|SUB/i.test(video_language || ''));
 
     const tasks = activeGroups.map(async (langGroup, groupIdx) => {
-      const langRaw = String(langGroup.video_language || 'LAT').toUpperCase();
-      const isLatino = langRaw.includes('LAT') || (!langRaw.includes('ESP') && !langRaw.includes('CAST'));
-      const isCastellano = !isLatino && (langRaw.includes('ESP') || langRaw.includes('CAST'));
-      const langKey = isLatino ? 'latino' : 'castellano';
-      const langBadge = langRaw.includes('LAT')
-        ? 'Cineflex CDN • Español Latino Oficial'
-        : isCastellano
-          ? 'Cineflex CDN • Español Castellano'
-          : 'Cineflex CDN • 4K Subtitulado Español';
+      const langRaw = String(langGroup.video_language).toUpperCase();
+      const isLatino = langRaw.includes('LAT');
+      const isCastellano = !isLatino && /ESP|CAST/.test(langRaw);
+      const isSubtitled = !isLatino && !isCastellano;
+      const langKey = isLatino ? 'latino' : isCastellano ? 'castellano' : 'subtitulado';
+      const langBadge = isLatino ? 'Español Latino' : isCastellano ? 'Español Castellano' : 'Versión subtitulada';
 
       const embeds = Array.isArray(langGroup.sortedEmbeds) ? langGroup.sortedEmbeds : [];
       const decryptedEmbeds = embeds
@@ -212,6 +204,7 @@ async function extractEmbed69LatinoStreams(imdbId, isTv = false, season = 1, epi
               langCode: langRaw,
               isLatinoDub: isLatino,
               isCastellanoDub: isCastellano,
+              isSubtitled,
               isDirectHls: true,
               castCompatible: true,
               isCamQuality: isCam,
@@ -226,32 +219,11 @@ async function extractEmbed69LatinoStreams(imdbId, isTv = false, season = 1, epi
         return null;
       });
 
-      if (candidatePromises.length <= 1) {
-        const single = await Promise.all(candidatePromises);
-        return single.filter(Boolean);
-      }
-
-      // Carrera real: retornar en cuanto el servidor más rápido (StreamWish o VidHide) resuelva, dando 180ms de gracia al segundo espejo
-      try {
-        const fastest = await Promise.any(
-          candidatePromises.map((p) => p.then((val) => (val ? val : Promise.reject(new Error('empty')))))
-        );
-        const settled = await Promise.race([
-          Promise.all(candidatePromises),
-          new Promise((r) => setTimeout(() => r([fastest]), 180))
-        ]);
-        return settled.filter(Boolean);
-      } catch {
-        const allRes = await Promise.all(candidatePromises);
-        return allRes.filter(Boolean);
-      }
+      return (await Promise.all(candidatePromises)).filter(Boolean);
     });
 
     const resolved = (await Promise.all(tasks)).flat().filter(Boolean);
-    resolved.sort((a, b) => {
-      const score = (x) => (x.isLatinoDub ? 1 : 2);
-      return score(a) - score(b);
-    });
+    resolved.sort((a, b) => Number(a.isSubtitled) - Number(b.isSubtitled) || Number(b.isLatinoDub) - Number(a.isLatinoDub));
     return { streams: resolved, latinoSources };
   } catch {
     return { streams: [], latinoSources: [] };
@@ -304,7 +276,7 @@ async function extractPlayLatinLatinoStreams(imdbId, isTv = false, season = 1, e
 
     for (const src of data.sources) {
       if (!src?.url || !src.url.startsWith('http')) continue;
-      const ver = String(src.version || 'latino').toLowerCase();
+      const ver = String(src.version || '').toLowerCase();
       const isLatino = ver === 'latino';
       const isCastellano = ver === 'castellano';
       if (!isLatino && !isCastellano) continue;
@@ -328,7 +300,7 @@ async function extractPlayLatinLatinoStreams(imdbId, isTv = false, season = 1, e
     }
 
     // Extraer .m3u8 directo desde Dropload (dr0pstream.com -> ds1.dropcdn.io master.m3u8) sin iframes ni anuncios
-    for (const dropCand of droploadCandidates.slice(0, 2)) {
+    await Promise.all(droploadCandidates.map(async (dropCand) => {
       const t0 = Date.now();
       try {
         const dr = await fetch(dropCand.url, {
@@ -338,12 +310,12 @@ async function extractPlayLatinLatinoStreams(imdbId, isTv = false, season = 1, e
           },
           signal: AbortSignal.timeout(2500)
         });
-        if (!dr.ok) continue;
+        if (!dr.ok) return;
         const dHtml = await dr.text();
         const unpacked = unpackPackerCode(dHtml);
-        if (!unpacked) continue;
+        if (!unpacked) return;
         const m3u8 = (unpacked.match(/file\s*:\s*"(https?:\/\/[^"]+\.m3u8[^"]*)"/) || [])[1];
-        if (!m3u8) continue;
+        if (!m3u8) return;
 
         const dropOrigin = new URL(dropCand.url).origin + '/';
         const b64Url = Buffer.from(m3u8, 'utf8').toString('base64url');
@@ -372,7 +344,7 @@ async function extractPlayLatinLatinoStreams(imdbId, isTv = false, season = 1, e
           verified: true
         });
       } catch {}
-    }
+    }));
 
     return {
       streams,
@@ -523,7 +495,7 @@ function cineflexStreamScannerPlugin() {
 
       const cacheKey = `${effectiveTmdbId}_${effectiveIsTv ? `tv_${effectiveSeason}_${effectiveEpisode}` : 'movie'}`;
       const cached = backendScanCache.get(cacheKey);
-      if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
+      if (cached && Date.now() - cached.ts < (cached.data.latinoDirectStreams.length ? 15 * 60_000 : 10_000)) {
         res.statusCode = 200;
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify(cached.data));
@@ -551,30 +523,22 @@ function cineflexStreamScannerPlugin() {
         }
       }
 
-      // 2. Extraer streams .m3u8 directos 100% en Español Latino en paralelo (<1,100ms)
-      const embed69Result = await extractEmbed69LatinoStreams(effectiveImdbId, effectiveIsTv, effectiveSeason, effectiveEpisode);
-
-      // Solo consultar PlayLatin si Embed69 no devolvió streams .m3u8 directos (ahorra roundtrips innecesarios y evita el bloqueo 502 de dropcdn.io)
-      const playlatinResult = (embed69Result.streams && embed69Result.streams.length > 0)
-        ? { streams: [], latinoSources: [], playlatinOk: true }
-        : await extractPlayLatinLatinoStreams(effectiveImdbId, effectiveIsTv, effectiveSeason, effectiveEpisode);
-
-      const latinoDirectStreams = [
-        ...(embed69Result.streams || [])
+      const scans = [
+        extractEmbed69LatinoStreams(effectiveImdbId, effectiveIsTv, effectiveSeason, effectiveEpisode),
+        extractPlayLatinLatinoStreams(effectiveImdbId, effectiveIsTv, effectiveSeason, effectiveEpisode)
       ];
-      const latinoSources = [
-        ...(embed69Result.latinoSources || []),
-        ...(playlatinResult.latinoSources || [])
-      ];
-      const playlatinOk = Boolean(playlatinResult.playlatinOk);
-      const hasEmbed69Latino = (embed69Result.streams?.length || 0) > 0 || (embed69Result.latinoSources?.length || 0) > 0;
+      const results = await Promise.all(scans);
+      const [embed69Result, playlatinResult] = results;
+      const latinoDirectStreams = results.flatMap((result) => result?.streams || []);
+      const latinoSources = results.flatMap((result) => result?.latinoSources || []);
+      const playlatinOk = Boolean(playlatinResult?.playlatinOk);
+      const hasEmbed69Latino = (embed69Result?.streams?.length || 0) > 0 || (embed69Result?.latinoSources?.length || 0) > 0;
       const hasAnyLatino = latinoDirectStreams.length > 0 || latinoSources.length > 0;
       const hasVidhideSource = latinoSources.some((s) => s.server === 'vidhide' || String(s.url).includes('morencius'));
       const hasStreamwishSource = latinoSources.some((s) => s.server === 'streamwish' || s.server === 'voe' || s.server === 'filemoon');
       const hasDroploadSource = latinoSources.some((s) => s.server === 'dropload' || String(s.url).includes('dr0pstream'));
       const hasDoodSource = latinoSources.some((s) => s.server === 'doodstream' || s.server === 'mixdrop');
 
-      // Determinar el servidor 100% Español Latino recomendado para este título (NUNCA recomendar servidor en inglés por defecto)
       const recommendedServer = latinoDirectStreams.length > 0
         ? 'native_hls_4k'
         : effectiveImdbId

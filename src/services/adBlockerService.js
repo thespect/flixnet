@@ -255,7 +255,9 @@ class AdBlockerEngine {
         while (target && target !== document.body) {
           if (target.tagName === 'A' && target.href) {
             const href = target.href.toLowerCase();
-            if (self.isAdUrl(href) || (self.isWatchingVideo && target.target === '_blank' && !target.href.includes(window.location.hostname))) {
+            const url = new URL(target.href);
+            const isTrailerLink = e.isTrusted && url.origin === 'https://www.youtube.com' && url.pathname === '/watch';
+            if (self.isAdUrl(href) || (self.isWatchingVideo && target.target === '_blank' && url.origin !== window.location.origin && !isTrailerLink)) {
               e.preventDefault();
               e.stopPropagation();
               e.stopImmediatePropagation();

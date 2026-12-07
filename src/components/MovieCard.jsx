@@ -24,7 +24,7 @@ export default function MovieCard({
 
   return (
     <motion.div 
-      whileHover={{ y: -6, scale: 1.03 }}
+      whileHover={{ y: -4 }}
       whileTap={{ scale: 0.97 }}
       transition={{ type: 'spring', stiffness: 400, damping: 25 }}
       className={`relative select-none cursor-pointer group ${
@@ -36,11 +36,8 @@ export default function MovieCard({
       {/* Poster Container with Specular Ambient Glow */}
       <div 
         onClick={() => onOpenDetails(movie)}
-        className="specular-card relative aspect-[2/3] w-full rounded-2xl overflow-hidden bg-[#07070d] border border-white/[0.12] transition-all duration-300 group-hover:border-netflix-red/60 group-hover:shadow-[0_16px_40px_rgba(229,9,20,0.35)] shadow-[0_10px_30px_rgba(0,0,0,0.85)]"
+        className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#0b0b12] ring-1 ring-white/10 transition-[box-shadow,transform] duration-300 shadow-[0_8px_24px_-8px_rgba(0,0,0,0.9)] group-hover:ring-white/35 group-hover:shadow-[0_18px_40px_-12px_rgba(0,0,0,0.95)]"
       >
-        {/* Shimmer Glare Effect */}
-        <div className="card-glare hidden sm:block opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-
         <img 
           src={movie.poster_path} 
           alt={movie.title}
@@ -48,26 +45,26 @@ export default function MovieCard({
           decoding="async"
           width="224"
           height="336"
-          className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-108"
+          className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
           onError={(e) => {
             e.target.src = 'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?q=80&w=500&auto=format&fit=crop';
           }}
         />
 
         {/* Ambient Gradient Overlay on Poster */}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#040407] via-transparent to-black/40 opacity-80 group-hover:opacity-60 transition-opacity" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/25 opacity-90 transition-opacity" />
 
         {/* Top Badges: Audio Dub + Quality + Rating */}
         <div className="absolute top-2.5 inset-x-2.5 z-10 flex items-center justify-between pointer-events-none gap-1">
           {/* Audio Tag: Latino Oficial */}
-          <div className="flex items-center space-x-1 bg-emerald-500 text-black border border-emerald-300/60 text-[9px] font-black tracking-wider px-2 py-0.5 rounded-full shadow-md">
-            <Volume2 className="w-2.5 h-2.5 text-black stroke-[3]" />
+          <div className="flex items-center gap-1 bg-black/55 backdrop-blur-md text-emerald-300 ring-1 ring-white/10 text-[9px] font-bold tracking-wide px-1.5 py-0.5 rounded-md">
+            <Volume2 className="w-2.5 h-2.5" />
             <span>LATINO</span>
           </div>
 
           <div className="flex items-center space-x-1">
             {isCam ? (
-              <span className="bg-amber-500 text-black text-[9px] font-black px-1.5 py-0.5 rounded-md shadow">
+              <span className="bg-amber-400/90 text-black text-[9px] font-bold px-1.5 py-0.5 rounded-md">
                 CAM CINE
               </span>
             ) : (
@@ -75,7 +72,7 @@ export default function MovieCard({
                 4K HDR
               </span>
             )}
-            <span className="bg-[#09090f]/90 text-amber-300 border border-amber-400/35 text-[10px] font-bold px-1.5 py-0.5 rounded-md flex items-center">
+            <span className="bg-black/55 backdrop-blur-md text-white ring-1 ring-white/10 text-[10px] font-semibold px-1.5 py-0.5 rounded-md flex items-center tabular-nums">
               <Star className="w-2.5 h-2.5 text-amber-400 fill-amber-400 inline mr-0.5" />
               {ratingScore}
             </span>
@@ -84,9 +81,9 @@ export default function MovieCard({
 
         {/* Progress bar if playback was recorded */}
         {movie.progressPercent > 0 && (
-          <div className="absolute bottom-0 inset-x-0 h-1.5 bg-black/80 z-10 overflow-hidden">
+          <div className="absolute bottom-0 inset-x-0 h-1 bg-white/20 z-10 overflow-hidden">
             <div 
-              className="h-full bg-gradient-to-r from-netflix-red via-rose-500 to-amber-400 transition-all duration-300"
+              className="h-full bg-netflix-red transition-all duration-300"
               style={{ width: `${Math.min(100, Math.max(4, movie.progressPercent))}%` }}
             />
           </div>
@@ -95,7 +92,7 @@ export default function MovieCard({
         {/* Desktop Quick Action Overlay */}
         {isHovered && (
           <div 
-            className="hidden sm:flex absolute inset-0 bg-gradient-to-t from-[#040407] via-[#040407]/80 to-transparent flex-col justify-end p-3.5 z-20 animate-fadeIn"
+            className="hidden sm:flex absolute inset-0 bg-gradient-to-t from-black/95 via-black/60 to-transparent flex-col justify-end p-3 z-20 animate-fade-in"
           >
             <div className="flex items-center space-x-2 mb-2.5">
               <button 
@@ -103,11 +100,11 @@ export default function MovieCard({
                   e.stopPropagation();
                   onPlay(movie, 1, 1);
                 }}
-                className="btn-primary-cinema flex-1 h-9 px-3 rounded-full text-white flex items-center justify-center space-x-1.5 text-xs font-black cursor-pointer active:scale-95 transition-all shadow-[0_4px_20px_rgba(229,9,20,0.65)]"
+                className="flex-1 h-9 px-3 rounded-full bg-white text-black hover:bg-white/85 flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer active:scale-95 transition-colors"
                 title="Reproducir ahora en 4K con Audio en Español Latino"
               >
-                <Play className="w-3.5 h-3.5 fill-white text-white shrink-0" />
-                <span className="truncate">Ver 4K</span>
+                <Play className="w-3.5 h-3.5 fill-black shrink-0" />
+                <span className="truncate">Ver</span>
               </button>
 
               <button 
@@ -137,8 +134,6 @@ export default function MovieCard({
               <span className="text-emerald-400 font-bold">{movie.match || 98}% Match</span>
               <span>•</span>
               <span>{releaseYear}</span>
-              <span>•</span>
-              <span className="px-1.5 py-0.5 rounded bg-white/15 text-[9px] font-bold text-amber-300">DOLBY 5.1</span>
             </div>
           </div>
         )}
@@ -146,7 +141,7 @@ export default function MovieCard({
 
       {/* Card Info Box: Clear Typography & Metadata */}
       <div className="mt-2.5 px-0.5 space-y-1" onClick={() => onOpenDetails(movie)}>
-        <h4 className="text-white/95 group-hover:text-white text-xs sm:text-[13px] font-black truncate tracking-tight transition-colors">
+        <h4 className="text-white/90 group-hover:text-white text-xs sm:text-[13px] font-semibold truncate transition-colors">
           {movie.title}
         </h4>
         <div className="flex items-center space-x-1.5 text-[10px] text-gray-400 group-hover:text-gray-300 transition-colors font-medium truncate">
@@ -159,7 +154,7 @@ export default function MovieCard({
             <>
               <span className="font-semibold text-white/70">{releaseYear}</span>
               <span>•</span>
-              <span className="truncate text-emerald-400 font-semibold">{movie.genres?.[0] || 'Español Latino'}</span>
+              <span className="truncate text-gray-300">{movie.genres?.[0] || 'Español Latino'}</span>
               <span>•</span>
               <span className="text-gray-500">{movie.isTv ? 'Serie' : 'Película'}</span>
             </>

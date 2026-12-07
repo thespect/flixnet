@@ -7,8 +7,7 @@
     background-color: #040407;
     color: #ffffff;
     font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    overflow-x: hidden;
-    overscroll-behavior-y: none;
+    overflow-x: clip;
     letter-spacing: -0.012em;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -203,14 +202,14 @@ input[type="range"].touch-scrubber:active::-webkit-slider-thumb {
 
 .btn-primary-cinema {
   background: linear-gradient(135deg, #e50914 0%, #b91c1c 50%, #991b1b 100%);
-  box-shadow: 0 10px 32px -4px rgba(229, 9, 20, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  box-shadow: 0 8px 24px -8px rgba(229, 9, 20, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.3);
   border: 1px solid rgba(255, 255, 255, 0.25);
   transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .btn-primary-cinema:hover {
   background: linear-gradient(135deg, #f81d28 0%, #dc2626 50%, #b91c1c 100%);
-  box-shadow: 0 14px 44px 0 rgba(229, 9, 20, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.5);
-  transform: translateY(-2px) scale(1.03);
+  box-shadow: 0 12px 32px -6px rgba(229, 9, 20, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  transform: translateY(-1px);
 }
 
 .btn-glass-cinema {
@@ -225,7 +224,7 @@ input[type="range"].touch-scrubber:active::-webkit-slider-thumb {
   background: rgba(255, 255, 255, 0.16);
   border-color: rgba(255, 255, 255, 0.35);
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.4);
-  transform: translateY(-2px) scale(1.03);
+  transform: translateY(-1px);
 }
 
 .btn-shimmer {
@@ -243,10 +242,10 @@ input[type="range"].touch-scrubber:active::-webkit-slider-thumb {
   background: linear-gradient(
     90deg,
     transparent,
-    rgba(255, 255, 255, 0.45),
+    rgba(255, 255, 255, 0.22),
     transparent
   );
-  animation: shimmerSweep 3.2s infinite ease-in-out;
+  animation: shimmerSweep 6s infinite ease-in-out;
   pointer-events: none;
 }
 
@@ -500,3 +499,71 @@ input[type="range"].touch-scrubber:active::-webkit-slider-thumb {
   scroll-behavior: smooth;
   scroll-padding: 1rem;
 }
+
+/* Foco visible para navegación por teclado en catálogo, listas y reproductor. */
+:where(button, a, select, summary, input):focus-visible {
+  outline: 3px solid #f8d497;
+  outline-offset: 3px;
+}
+
+@media (max-width: 640px) {
+  [aria-label="Servidores directos"] { flex-wrap: wrap; }
+  [aria-label="Servidores directos"] select { max-width: 52vw; }
+}
+
+.catalog-cover .cover-title {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 500;
+  letter-spacing: -.055em;
+  text-shadow: 0 2px 20px rgb(0 0 0 / 38%);
+}
+.cable-entry-wrap { max-width: 80rem; margin: 1.25rem auto 2rem; padding-inline: clamp(1rem, 3vw, 2rem); }
+.cable-entry {
+  display: flex; align-items: center; gap: 1rem; width: 100%; padding: clamp(1rem, 3vw, 2rem);
+  border: 1px solid #48555b; border-radius: 1.25rem; color: #fff;
+  background: linear-gradient(110deg, #102e33 0%, #173a40 53%, #142329 100%);
+}
+.cable-icon { display: grid; place-items: center; width: 3rem; height: 3rem; flex-shrink: 0; border-radius: 50%; background: #b4efda; color: #10382d; }
+.cable-entry-action { margin-left: auto; font-weight: 650; white-space: nowrap; color: #b4efda; }
+.cable-entry:hover { border-color: #b4efda; }
+.cable-guide > h1 { font: 500 clamp(2.5rem, 6vw, 4.75rem)/1.1 Georgia, serif; letter-spacing: -.05em; }
+.cable-guide > h1 svg { color: #a5e6d0; }
+.guide-directory { background: #101a20; border: 1px solid #35444b; border-radius: 1.15rem; padding: 1rem; }
+.cable-guide .aspect-video { background: radial-gradient(ellipse at bottom, #18363a, #080e12 70%); border-color: #35444b; }
+.guide-directory button[aria-pressed=true] { background: #b4efda; color: #102924; }
+@media (max-width: 480px) {
+  .cable-entry { gap: .65rem; flex-wrap: wrap; }
+  .cable-entry-action { margin-left: 3.65rem; }
+}
+
+/* ---- Refinamiento visual: flechas de fila, tipografía y movimiento reducido ---- */
+.row-arrow-left  { background: linear-gradient(90deg, #040407 10%, rgba(4,4,7,0)); }
+.row-arrow-right { background: linear-gradient(270deg, #040407 10%, rgba(4,4,7,0)); }
+.row-arrow-btn {
+  display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 999px;
+  background: rgba(20, 20, 28, 0.85); border: 1px solid rgba(255,255,255,0.18);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  transition: transform .2s ease, background-color .2s ease, border-color .2s ease;
+}
+.row-arrow:hover .row-arrow-btn { background: #fff; color: #000; border-color: #fff; transform: scale(1.06); }
+.row-arrow:active .row-arrow-btn { transform: scale(.94); }
+
+h1, h2, h3 { text-wrap: balance; }
+::selection { background: rgba(229, 9, 20, 0.45); color: #fff; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Números del Top 10: contorno limpio que se ilumina al pasar el mouse */
+.top10-rank {
+  color: #040407;
+  -webkit-text-stroke: 2px rgba(255, 255, 255, 0.32);
+  paint-order: stroke fill;
+}
+.group\/card:hover .top10-rank { -webkit-text-stroke-color: rgba(255, 255, 255, 0.75); }

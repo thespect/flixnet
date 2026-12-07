@@ -157,7 +157,7 @@ if (isset($specialMediaMap[$tmdbId])) {
     $episode = $alias['episode'];
 }
 
-$cacheKey = 'cineflex_v11_' . md5("{$tmdbId}_" . ($isTv ? "tv_{$season}_{$episode}" : "movie"));
+$cacheKey = 'cineflex_v13_' . md5("{$tmdbId}_" . ($isTv ? "tv_{$season}_{$episode}" : "movie"));
 $cacheDir = __DIR__ . DIRECTORY_SEPARATOR . 'cache';
 if (!is_dir($cacheDir)) {
     @mkdir($cacheDir, 0777, true);
@@ -166,11 +166,15 @@ $cacheFile = (is_dir($cacheDir) && is_writable($cacheDir))
     ? $cacheDir . DIRECTORY_SEPARATOR . $cacheKey . '.json'
     : rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . $cacheKey . '.json';
 
-if (file_exists($cacheFile) && (time() - filemtime($cacheFile)) < 14400) {
-    $cachedJson = @file_get_contents($cacheFile);
-    if ($cachedJson && strpos($cachedJson, '"ok":true') !== false) {
-        echo $cachedJson;
-        exit;
+if (file_exists($cacheFile)) {
+    $cacheAge = time() - filemtime($cacheFile);
+    if ($cacheAge < 1500) {
+        $cachedJson = @file_get_contents($cacheFile);
+        $cachedScan = $cachedJson ? json_decode($cachedJson, true) : null;
+        if (!empty($cachedScan['ok']) && (!empty($cachedScan['latinoDirectStreams']) || $cacheAge < 10)) {
+            echo $cachedJson;
+            exit;
+        }
     }
 }
 
@@ -398,7 +402,7 @@ if (!empty($imdbId) && strpos($imdbId, 'tt') === 0) {
             if (!empty($plData['ok']) && !empty($plData['sources']) && is_array($plData['sources'])) {
                 foreach ($plData['sources'] as $src) {
                     $sUrl = isset($src['url']) ? $src['url'] : '';
-                    $sVer = strtolower(isset($src['version']) ? $src['version'] : 'latino');
+                    $sVer = strtolower(isset($src['version']) ? $src['version'] : '');
                     if (empty($sUrl) || strpos($sUrl, 'http') !== 0) continue;
                     if ($sVer !== 'latino' && $sVer !== 'castellano') continue;
 
@@ -429,38 +433,49 @@ if (!empty($imdbId) && strpos($imdbId, 'tt') === 0) {
         }
     }
 
-    // B. Parsear Embed69 y desencriptar enlaces con OpenSSL
-    if ($embed69Html &&
-        preg_match("/POW_CHALLENGE\s*=\s*'([^']+)'/", $embed69Html, $mc) &&
-        preg_match("/POW_DIFFICULTY\s*=\s*(\d+)/", $embed69Html, $md) &&
-        preg_match("/POW_SALT\s*=\s*'([^']+)'/", $embed69Html, $ms) &&
-        preg_match("/let\s+dataLink\s*=\s*(\[.*?\]);/s", $embed69Html, $mdl)
-    ) {
-        $challenge = $mc[1];
-        $diff = intval($md[1]);
-        $salt = $ms[1];
-        $dataLink = @json_decode($mdl[1], true);
-
-        if (is_array($dataLink) && count($dataLink) > 0) {
-            $prefix = str_repeat('0', $diff);
-            $nonce = 0;
-            while ($nonce < 600000) {
-                if (strpos(hash('sha256', $challenge . $nonce), $prefix) === 0) break;
-                $nonce++;
+    // B. Leer el catálogo de enlaces de Embed69.
+    if ($embed69Html && preg_match("/let\s+dataLink\s*=\s*(\[.*?\]);/s", $embed69Html, $mdl)) {
+        $keyInput = null;
+        if (
+            preg_match("/LINK_CHALLENGE\s*=\s*'([^']+)'/", $embed69Html, $mc) &&
+            preg_match("/LINK_SALT\s*=\s*'([^']+)'/", $embed69Html, $ms)
+        ) {
+            $keyInput = $mc[1] . $ms[1];
+        } elseif (
+            preg_match("/POW_CHALLENGE\s*=\s*'([^']+)'/", $embed69Html, $mc) &&
+            preg_match("/POW_DIFFICULTY\s*=\s*([1-5])\b/", $embed69Html, $md) &&
+            preg_match("/POW_SALT\s*=\s*'([^']+)'/", $embed69Html, $ms)
+        ) {
+            $prefix = str_repeat('0', (int) $md[1]);
+            for ($nonce = 0; $nonce < 600000; $nonce++) {
+                if (strpos(hash('sha256', $mc[1] . $nonce), $prefix) === 0) {
+                    $keyInput = $mc[1] . $nonce . $ms[1];
+                    break;
+                }
             }
-            $aesKey = hash('sha256', $challenge . $nonce . $salt, true);
+        }
+        $dataLink = json_decode($mdl[1], true);
+
+        if ($keyInput !== null && is_array($dataLink)) {
+            $aesKey = hash('sha256', $keyInput, true);
+            usort($dataLink, static function ($a, $b) {
+                $rank = static function ($group) {
+                    $lang = strtoupper($group['video_language'] ?? '');
+                    return strpos($lang, 'LAT') !== false ? 0 : (preg_match('/ESP|CAST/', $lang) ? 1 : 2);
+                };
+                return $rank($a) <=> $rank($b);
+            });
 
             foreach ($dataLink as $idx => $langGroup) {
                 $langRaw = strtoupper(isset($langGroup['video_language']) ? $langGroup['video_language'] : '');
                 $isLatino = strpos($langRaw, 'LAT') !== false;
                 $isCastellano = !$isLatino && (strpos($langRaw, 'ESP') !== false || strpos($langRaw, 'CAST') !== false);
 
-                if (!$isLatino && !$isCastellano) continue;
+                $isSubtitled = !$isLatino && !$isCastellano && strpos($langRaw, 'SUB') !== false;
+                if (!$isLatino && !$isCastellano && !$isSubtitled) continue;
 
-                $langKey = $isLatino ? 'latino' : 'castellano';
-                $langBadge = $isLatino
-                    ? 'Cineflex CDN • Español Latino Oficial'
-                    : 'Cineflex CDN • Español Castellano';
+                $langKey = $isLatino ? 'latino' : ($isCastellano ? 'castellano' : 'subtitulado');
+                $langBadge = $isLatino ? 'Español Latino' : ($isCastellano ? 'Español Castellano' : 'Versión subtitulada');
 
                 $sortedEmbeds = isset($langGroup['sortedEmbeds']) && is_array($langGroup['sortedEmbeds'])
                     ? $langGroup['sortedEmbeds']
@@ -473,7 +488,8 @@ if (!empty($imdbId) && strpos($imdbId, 'tt') === 0) {
                         $iv = substr($raw, 0, 16);
                         $ct = substr($raw, 16);
                         $embedUrl = @openssl_decrypt($ct, 'AES-256-CBC', $aesKey, OPENSSL_RAW_DATA, $iv);
-                        if ($embedUrl && strpos($embedUrl, 'http') === 0) {
+                        $embedUrl = $embedUrl ? trim(str_replace('`', '', $embedUrl)) : '';
+                        if (strpos($embedUrl, 'http') === 0) {
                             if ($isLatino) {
                                 $latinoSources[] = [
                                     'server' => $srvName,
@@ -539,7 +555,7 @@ if (!empty($imdbId) && strpos($imdbId, 'tt') === 0) {
         ];
 
         foreach ($candidatesToTest as $cKey => $cMeta) {
-            if (empty($extracted[$cKey]) || count($latinoDirectStreams) >= 3) continue;
+            if (empty($extracted[$cKey])) continue;
             $unpacked = unpackPackerPhp($extracted[$cKey]);
             if (empty($unpacked)) continue;
 
@@ -588,7 +604,8 @@ if (!empty($imdbId) && strpos($imdbId, 'tt') === 0) {
                         'lang' => $cMeta['langKey'],
                         'langCode' => $cMeta['langRaw'],
                         'isLatinoDub' => $isLat,
-                        'isCastellanoDub' => !$isLat,
+                        'isCastellanoDub' => $cMeta['langKey'] === 'castellano',
+                        'isSubtitled' => $cMeta['langKey'] === 'subtitulado',
                         'isDirectHls' => true,
                         'castCompatible' => true,
                         'isCamQuality' => false,

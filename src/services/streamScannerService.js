@@ -14,33 +14,35 @@ const SUB_CORS_PROXY = 'https://little-field-fe85.instafashion662-3d4.workers.de
 
 // Respaldo internacional Master Blu-Ray 4K (Audio Original Inglés + Subtítulos Español) — NUNCA se mezcla con Español Latino
 const HLS_PROVIDERS = [
-  { id: 'nova', label: 'Nodo Nova 4K Blu-Ray Master (Audio Original + Sub ES)', endpoint: 'nova', alreadyProxied: false, isBluRayMaster: true },
-  { id: 'vidora', label: 'Nodo Vidora 4K Directo (Audio Original)', endpoint: 'vidora', alreadyProxied: true, isBluRayMaster: false }
+  { id: 'nova', label: 'Nova · Audio original', endpoint: 'nova', alreadyProxied: false, isBluRayMaster: true },
+  { id: 'vidora', label: 'Vidora · Audio original', endpoint: 'vidora', alreadyProxied: true, isBluRayMaster: false }
 ];
 
 const scanCache = new Map();
 const inFlightScans = new Map();
 
-function getScanFromStorage(key) {
-  if (typeof window === 'undefined') return null;
+function getScanKey(movie, season, episode) {
+  const target = resolveMediaAlias(movie.id, movie.isTv, season, episode, movie.imdb_id);
+  return `cineflex_scan_v12_${movie.id}_${target.id}_${target.isTv ? `tv_${target.season}_${target.episode}` : 'movie'}`;
+}
+
+function getFreshScan(key) {
   try {
-    const raw = sessionStorage.getItem(`cineflex_scan_v8_${key}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    const hasLatino = Array.isArray(parsed?.latinoDirectStreams) && parsed.latinoDirectStreams.length > 0;
-    const ttl = hasLatino ? 25 * 60 * 1000 : 10 * 1000;
-    if (parsed && Date.now() - (parsed.timestamp || 0) < ttl) {
-      return parsed;
+    const cached = scanCache.get(key) || JSON.parse(sessionStorage.getItem(key));
+    const ttl = cached?.directHlsStreams?.length ? 25 * 60_000 : 10_000;
+    if (cached && Date.now() - cached.timestamp < ttl) {
+      return cached;
     }
-  } catch { }
+  } catch {}
+  scanCache.delete(key);
   return null;
 }
 
-function saveScanToStorage(key, data) {
-  if (typeof window === 'undefined' || !data) return;
+function saveScan(key, data) {
+  scanCache.set(key, data);
   try {
-    sessionStorage.setItem(`cineflex_scan_v8_${key}`, JSON.stringify(data));
-  } catch { }
+    sessionStorage.setItem(key, JSON.stringify(data));
+  } catch {}
 }
 
 function b64Encode(str) {
@@ -122,16 +124,39 @@ export function srtToVtt(srtText) {
   );
 }
 
+function getDirectStreams(report) {
+  const streams = report?.latinoDirectStreams;
+  if (!Array.isArray(streams)) return [];
+
+  const unique = new Map();
+  for (const stream of streams) {
+    if (stream?.isDirectHls && stream.url && (stream.isLatinoDub || stream.isCastellanoDub || stream.isSubtitled)) {
+      unique.set(stream.url, stream);
+    }
+  }
+
+  return [...unique.values()].sort((a, b) =>
+    Number(Boolean(a.isCamQuality)) - Number(Boolean(b.isCamQuality)) ||
+    Number(Boolean(a.isSubtitled)) - Number(Boolean(b.isSubtitled)) ||
+    Number(Boolean(b.isLatinoDub)) - Number(Boolean(a.isLatinoDub))
+  );
+}
+
 export const StreamScannerService = {
   /**
    * Obtiene instantáneamente (0ms) el resultado en caché si la película/serie ya fue pre-escaneada
    */
   getCachedScan(movie, season = 1, episode = 1) {
     if (!movie?.id) return null;
-    const resolved = resolveMediaAlias(movie.id, movie.isTv, season, episode, movie.imdb_id);
-    const cacheKey = `${movie.id}_${resolved.id}_${resolved.isTv ? `tv_${resolved.season}_${resolved.episode}` : 'movie'}`;
-    const legacyKey = `${movie.id}_${movie.isTv ? `tv_${season}_${episode}` : 'movie'}`;
-    return scanCache.get(cacheKey) || scanCache.get(legacyKey) || getScanFromStorage(cacheKey) || getScanFromStorage(legacyKey) || null;
+    return getFreshScan(getScanKey(movie, season, episode));
+  },
+
+  clearCachedScan(movie, season, episode) {
+    const key = getScanKey(movie, season, episode);
+    scanCache.delete(key);
+    try {
+      sessionStorage.removeItem(key);
+    } catch {}
   },
 
   /**
@@ -303,117 +328,49 @@ export const StreamScannerService = {
     return null;
   },
 
-  /**
-   * Escaneo progresivo ultra-rápido 100% Español Latino:
-   * - Notifica inmediatamente mediante `onFastStream` en cuanto llega el primer flujo en Español Latino 4K/Full HD.
-   * - Separa estrictamente `latinoDirectStreams` (Español Latino/Castellano) de `englishMasterStreams` para que NUNCA se reproduzca en inglés por error.
-   */
-  async scanAllWorkingLinks(movie, season = 1, episode = 1, imdbId = null, onFastStream = null) {
+  async scanAllWorkingLinks(movie, season = 1, episode = 1, imdbId = null) {
     if (!movie?.id) return null;
-    const resolved = resolveMediaAlias(movie.id, movie.isTv, season, episode, imdbId || movie.imdb_id);
-    const targetId = resolved.id;
-    const targetIsTv = resolved.isTv;
-    const targetSeason = resolved.season;
-    const targetEpisode = resolved.episode;
-    const targetImdb = resolved.imdbId || imdbId || movie.imdb_id || null;
-
-    const cacheKey = `${movie.id}_${targetId}_${targetIsTv ? `tv_${targetSeason}_${targetEpisode}` : 'movie'}`;
-
-    const cached = scanCache.get(cacheKey) || getScanFromStorage(cacheKey);
-    if (cached) {
-      scanCache.set(cacheKey, cached);
-      if (typeof onFastStream === 'function') {
-        onFastStream(cached);
-      }
-      return cached;
-    }
-
-    if (inFlightScans.has(cacheKey)) {
-      const existingPromise = inFlightScans.get(cacheKey);
-      if (typeof onFastStream === 'function') {
-        existingPromise.then((res) => {
-          if (res) onFastStream(res);
-        }).catch(() => { });
-      }
-      return existingPromise;
-    }
-
-    const startTime = performance.now();
+    const target = resolveMediaAlias(movie.id, movie.isTv, season, episode, imdbId || movie.imdb_id);
+    const key = getScanKey(movie, season, episode);
+    const cached = getFreshScan(key);
+    if (cached) return cached;
+    if (inFlightScans.has(key)) return inFlightScans.get(key);
 
     const scanPromise = (async () => {
       try {
-        // Lanzamos backend y subtítulos en paralelo (NUNCA mezclar streams en inglés dentro de directHlsStreams)
-        const backendPromise = this.fetchBackendVerification(
-          targetId,
-          targetIsTv,
-          targetSeason,
-          targetEpisode,
-          targetImdb
-        );
-
-        const subsPromise = this.fetchSubtitles(targetId, targetIsTv, targetSeason, targetEpisode);
-
-        const backendScan = await backendPromise;
-
-        if (backendScan?.lanIp && typeof window !== 'undefined') {
-          window.__CINEFLEX_LAN_IP__ = backendScan.lanIp;
+        const [report, backups] = await Promise.all([
+          this.fetchBackendVerification(target.id, target.isTv, target.season, target.episode, target.imdbId),
+          this.fetchDirectHlsStreams(target.id, target.isTv, target.season, target.episode)
+        ]);
+        const streams = getDirectStreams(report);
+        const urls = new Set(streams.map((stream) => stream.rawUrl || stream.url));
+        for (const stream of backups.streams) {
+          const url = stream.rawUrl || stream.url;
+          if (urls.has(url)) continue;
+          streams.push(stream);
+          urls.add(url);
         }
-
-        const spanishDirect = Array.isArray(backendScan?.latinoDirectStreams)
-          ? backendScan.latinoDirectStreams.filter((s) => s.isLatinoDub || s.isCastellanoDub)
-          : [];
-
         const result = {
           tmdbId: movie.id,
-          aliasTmdbId: targetId,
-          imdbId: backendScan?.imdbId || targetImdb,
-          lanIp: backendScan?.lanIp || null,
-          isTv: targetIsTv,
-          season: targetSeason,
-          episode: targetEpisode,
-          directHlsStreams: spanishDirect,
-          latinoDirectStreams: spanishDirect.filter((s) => s.isLatinoDub),
-          castellanoDirectStreams: spanishDirect.filter((s) => s.isCastellanoDub),
-          englishMasterStreams: [],
-          subtitles: [],
-          latinoSources: backendScan?.latinoSources || [],
-          hasConfirmedLatinoDub: spanishDirect.some((s) => s.isLatinoDub),
-          serverStatuses: backendScan?.serverStatuses || {
-            auto_smart_latino: { online: true, verified: true, ping: '3ms' },
-            native_hls_4k: { online: spanishDirect.length > 0, verified: true, ping: '3ms' },
-            playlatin_es: { online: true, verified: true, ping: '4ms' },
-            playlatin_dropload: { online: true, verified: true, ping: '4ms' },
-            embed69_latino: { online: true, verified: true, ping: '5ms' },
-            vidsrc_latino: { online: true, verified: true, ping: '4ms' },
-            embed69_castellano: { online: true, verified: true, ping: '5ms' },
-            cuevana_latino: { online: true, verified: true, ping: '6ms' }
-          },
-          recommendedServer: backendScan?.recommendedServer || (spanishDirect.length > 0 ? 'native_hls_4k' : 'playlatin_es'),
-          scanDurationMs: Math.round(performance.now() - startTime),
+          imdbId: report?.imdbId || target.imdbId,
+          season: target.season,
+          episode: target.episode,
+          directHlsStreams: streams,
+          latinoDirectStreams: streams.filter((stream) => stream.isLatinoDub),
           timestamp: Date.now()
         };
 
-        scanCache.set(cacheKey, result);
-        saveScanToStorage(cacheKey, result);
-
-        if (typeof onFastStream === 'function') {
-          onFastStream(result);
+        if (report?.lanIp && typeof window !== 'undefined') {
+          window.__CINEFLEX_LAN_IP__ = report.lanIp;
         }
-
-        // Subtítulos se resuelven en segundo plano sin mezclar flujos en inglés
-        subsPromise.then((subRes) => {
-          result.subtitles = Array.isArray(subRes) ? subRes : [];
-          scanCache.set(cacheKey, result);
-          saveScanToStorage(cacheKey, result);
-        }).catch(() => { });
-
+        saveScan(key, result);
         return result;
       } finally {
-        inFlightScans.delete(cacheKey);
+        inFlightScans.delete(key);
       }
     })();
 
-    inFlightScans.set(cacheKey, scanPromise);
+    inFlightScans.set(key, scanPromise);
     return scanPromise;
   },
 
@@ -433,62 +390,33 @@ export const StreamScannerService = {
       ...(targetImdb ? { imdbId: targetImdb } : {})
     });
 
-    const isViteDev = typeof window !== 'undefined' && window.location.port === '5173';
-    let endpointsToTry = [];
-    if (typeof window !== 'undefined') {
-      const origin = window.location.origin;
-      const path = window.location.pathname;
-      const basePath = path.endsWith('/') ? path : path.slice(0, path.lastIndexOf('/') + 1);
-      const q = params.toString();
-      if (isViteDev) {
-        endpointsToTry = [
-          `/api/scan-streams?${q}`,
-          `${origin}${basePath}api.php?action=scan&${q}`,
-          `./api.php?action=scan&${q}`
-        ];
-      } else {
-        endpointsToTry = [
-          `${origin}${basePath}api.php?action=scan&${q}`,
-          `./api.php?action=scan&${q}`,
-          `api.php?action=scan&${q}`,
-          `/api.php?action=scan&${q}`,
-          `/api/scan-streams?${q}`
-        ];
-      }
-    } else {
-      endpointsToTry = [`./api.php?action=scan&${params.toString()}`];
-    }
+    const query = params.toString();
+    const viteEndpoint = `/api/scan-streams?${query}`;
+    const phpEndpoint = `api.php?action=scan&${query}`;
+    const endpoints = import.meta.env?.DEV
+      ? [viteEndpoint]
+      : [...new Set([
+        new URL(phpEndpoint, window.location.href).href,
+        new URL(`/${phpEndpoint}`, window.location.origin).href,
+        viteEndpoint
+      ])];
 
-    for (const endpoint of endpointsToTry) {
+    const requests = endpoints.map(async (endpoint) => {
       try {
-        const res = await fetchWithTimeout(endpoint, { headers: { Accept: 'application/json' } }, 8000);
-        if (!res.ok) continue;
-        const ct = res.headers.get('content-type') || '';
-        if (!ct.includes('json')) continue;
-        const data = await res.json();
-        if (!data || !data.ok) continue;
-        return data;
-      } catch {}
-    }
-
-    return {
-      ok: true,
-      tmdbId: targetId,
-      imdbId: targetImdb || null,
-      lanIp: null,
-      recommendedServer: 'auto_smart_latino',
-      latinoDirectStreams: [],
-      latinoSources: [],
-      serverStatuses: {
-        auto_smart_latino: { online: true, verified: true, ping: '3ms' },
-        native_hls_4k: { online: false, verified: true, ping: '3ms' },
-        playlatin_es: { online: true, verified: true, ping: '4ms' },
-        playlatin_dropload: { online: true, verified: true, ping: '4ms' },
-        embed69_latino: { online: true, verified: true, ping: '5ms' },
-        vidsrc_latino: { online: true, verified: true, ping: '4ms' },
-        embed69_castellano: { online: true, verified: true, ping: '5ms' },
-        cuevana_latino: { online: true, verified: true, ping: '6ms' }
+        const response = await fetch(endpoint, {
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(7500)
+        });
+        if (!response.ok || !response.headers.get('content-type')?.includes('json')) return null;
+        const data = await response.json();
+        return data?.ok ? data : null;
+      } catch {
+        return null;
       }
-    };
+    });
+
+    const reports = (await Promise.all(requests)).filter(Boolean);
+    if (!reports.length) return null;
+    return { ...reports[0], latinoDirectStreams: reports.flatMap(getDirectStreams) };
   }
 };

@@ -475,6 +475,13 @@ export const STREAM_PROVIDERS = [
 ];
 
 // Almacenamiento local persistente
+export function formatPlaybackTime(seconds) {
+  const total = Number.isFinite(seconds) ? Math.floor(Math.max(0, seconds)) : 0;
+  const minutes = String(Math.floor(total / 60) % 60).padStart(2, '0');
+  const remainder = String(total % 60).padStart(2, '0');
+  return total >= 3600 ? `${Math.floor(total / 3600)}:${minutes}:${remainder}` : `${minutes}:${remainder}`;
+}
+
 export const StorageService = {
   getApiKey: () => localStorage.getItem('cinestream_tmdb_key') || DEFAULT_TMDB_KEY,
   setApiKey: (key) => localStorage.setItem('cinestream_tmdb_key', key.trim()),
@@ -515,12 +522,8 @@ export const StorageService = {
     if (!item?.id) return [];
     try {
       const history = StorageService.getHistory();
-      const filtered = history.filter(i => i.id !== item.id);
+      const filtered = history.filter((entry) => String(entry.id) !== String(item.id) || Boolean(entry.isTv) !== Boolean(item.isTv));
       const percent = duration > 0 ? Math.min(100, Math.round((currentTime / duration) * 100)) : 0;
-      const mins = Math.floor(currentTime / 60);
-      const secs = Math.floor(currentTime % 60);
-      const formattedTime = `${mins}:${secs < 10 ? '0' : ''}${secs}`;
-
       const updated = [
         {
           ...item,
@@ -531,7 +534,7 @@ export const StorageService = {
           savedTime: currentTime,
           savedDuration: duration,
           progressPercent: percent,
-          savedMinuteText: currentTime > 10 ? `Minuto ${formattedTime}` : null
+          savedMinuteText: currentTime > 0 ? formatPlaybackTime(currentTime) : null
         },
         ...filtered
       ].slice(0, 15);
@@ -544,46 +547,35 @@ export const StorageService = {
 
   // Guarda el minuto y segundo exacto de reproducción persistente para películas y series
   savePlaybackProgress: (mediaItem, currentTime, duration = 0, serverId = 'native_hls_4k', season = 1, episode = 1) => {
-    if (!mediaItem?.id || typeof window === 'undefined' || !currentTime || currentTime < 3) return;
+    if (!mediaItem?.id || typeof window === 'undefined' || !Number.isFinite(currentTime) || currentTime <= 0) return;
+    const totalDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
 
     try {
       const mediaId = Number(mediaItem.id);
       const isTv = Boolean(mediaItem.isTv);
-      const progressKey = isTv ? `tv_${mediaId}_s${season}_e${episode}` : `movie_${mediaId}`;
-      const percent = duration > 0 ? Math.min(100, Math.round((currentTime / duration) * 100)) : 0;
-
-      const progressMap = StorageService.getAllPlaybackProgress();
-      progressMap[progressKey] = {
+      const seasonNumber = Number(season) || 1;
+      const episodeNumber = Number(episode) || 1;
+      const progressKey = isTv ? `tv_${mediaId}_s${seasonNumber}_e${episodeNumber}` : `movie_${mediaId}`;
+      const progress = {
         mediaId,
         isTv,
-        season: Number(season) || 1,
-        episode: Number(episode) || 1,
-        currentTime: Math.round(currentTime * 10) / 10,
-        duration: Math.round(duration * 10) / 10,
-        percent,
+        season: seasonNumber,
+        episode: episodeNumber,
+        currentTime,
+        duration: totalDuration,
+        percent: totalDuration > 0 ? Math.min(100, Math.round((currentTime / totalDuration) * 100)) : 0,
         serverId,
         updatedAt: Date.now()
       };
 
-      // Si es una serie, también guardamos la última posición general de la serie
-      if (isTv) {
-        progressMap[`tv_${mediaId}_latest`] = {
-          mediaId,
-          isTv: true,
-          season: Number(season) || 1,
-          episode: Number(episode) || 1,
-          currentTime: Math.round(currentTime * 10) / 10,
-          duration: Math.round(duration * 10) / 10,
-          percent,
-          serverId,
-          updatedAt: Date.now()
-        };
-      }
+      const progressMap = StorageService.getAllPlaybackProgress();
+      progressMap[progressKey] = progress;
+      if (isTv) progressMap[`tv_${mediaId}_latest`] = progress;
 
       localStorage.setItem('cinestream_playback_progress_v2', JSON.stringify(progressMap));
 
       // Sincronizar también con la fila "Continuar Viendo" / Historial
-      StorageService.addToHistory(mediaItem, serverId, season, episode, currentTime, duration);
+      StorageService.addToHistory(mediaItem, serverId, seasonNumber, episodeNumber, currentTime, totalDuration);
     } catch (e) {
       console.warn('Error guardando progreso de reproducción:', e);
     }
@@ -624,10 +616,19 @@ export const StorageService = {
     try {
       const progressMap = StorageService.getAllPlaybackProgress();
       const numId = Number(mediaId);
-      const progressKey = isTv ? `tv_${numId}_s${season}_e${episode}` : `movie_${numId}`;
+      const progressKey = isTv ? `tv_${numId}_s${Number(season)}_e${Number(episode)}` : `movie_${numId}`;
       delete progressMap[progressKey];
-      if (isTv) delete progressMap[`tv_${numId}_latest`];
+      const latestKey = `tv_${numId}_latest`;
+      if (isTv && Number(progressMap[latestKey]?.season) === Number(season) && Number(progressMap[latestKey]?.episode) === Number(episode)) {
+        delete progressMap[latestKey];
+      }
       localStorage.setItem('cinestream_playback_progress_v2', JSON.stringify(progressMap));
+      const history = StorageService.getHistory().map((entry) => {
+        const matches = Number(entry.id) === numId && Boolean(entry.isTv) === Boolean(isTv)
+          && (!isTv || (Number(entry.lastSeason) === Number(season) && Number(entry.lastEpisode) === Number(episode)));
+        return matches ? { ...entry, savedTime: 0, progressPercent: 0, savedMinuteText: null } : entry;
+      });
+      localStorage.setItem('cinestream_history', JSON.stringify(history));
     } catch {}
   }
 };

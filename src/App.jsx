@@ -12,6 +12,7 @@ import ApiKeyModal from './components/ApiKeyModal';
 import CastModal from './components/CastModal';
 import QuickLauncher from './components/QuickLauncher';
 import BrandHubs from './components/BrandHubs';
+import LiveChannels from './components/LiveChannels';
 import AdBlockModal from './components/AdBlockModal';
 import { forceUnlockAllScroll } from './utils/scrollLock';
 import { AdBlockerService } from './services/adBlockerService';
@@ -101,7 +102,7 @@ export default function App() {
       const cat = params.get('category');
       const query = params.get('q');
 
-      if (tab && ['home', 'movies', 'series', 'brands', 'trending', 'mylist'].includes(tab)) {
+      if (tab && ['home', 'movies', 'series', 'channels', 'brands', 'trending', 'mylist'].includes(tab)) {
         setActiveTab(tab);
       }
       if (cat) {
@@ -176,13 +177,17 @@ export default function App() {
   };
 
   // Abrir reproductor y actualizar enlace compartible en la barra del navegador
-  const handleStartPlay = (mediaItem, season = 1, episode = 1, episodeTitle = '', serverId = null) => {
+  const handleStartPlay = (mediaItem, requestedSeason, requestedEpisode, episodeTitle = '') => {
+    const saved = mediaItem.isTv && requestedSeason == null
+      ? StorageService.getPlaybackProgress(mediaItem.id, true)
+      : null;
+    const season = requestedSeason ?? saved?.season ?? 1;
+    const episode = requestedEpisode ?? saved?.episode ?? 1;
     setPlayingMedia({
       movie: mediaItem,
       season: season,
       episode: episode,
-      episodeTitle: episodeTitle,
-      initialServer: serverId
+      episodeTitle
     });
 
     try {
@@ -269,21 +274,14 @@ export default function App() {
 
   const featuredItem = allFeaturedPool[featuredIndex % (allFeaturedPool.length || 1)] || null;
 
-  // Pre-calentar en segundo plano los primeros títulos destacados para arranque instantáneo en 0ms
+  // Empezar la búsqueda del título destacado antes de abrir el reproductor.
   useEffect(() => {
-    if (playingMedia) return;
-    const candidates = allFeaturedPool.slice(0, 3);
-    const t = setTimeout(() => {
-      candidates.forEach((item, idx) => {
-        if (item?.id) {
-          setTimeout(() => {
-            StreamScannerService.scanAllWorkingLinks(item, 1, 1).catch(() => { });
-          }, idx * 900);
-        }
-      });
-    }, 500);
-    return () => clearTimeout(t);
-  }, [allFeaturedPool[0]?.id, playingMedia]);
+    if (activeTab === 'channels' || playingMedia || selectedMovieForDetails || !featuredItem?.id) return;
+    const timer = setTimeout(() => {
+      StreamScannerService.scanAllWorkingLinks(featuredItem, 1, 1).catch(() => {});
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [activeTab, featuredItem, playingMedia, selectedMovieForDetails]);
 
   const handleNextFeatured = () => {
     if (playingMedia || selectedMovieForDetails) return;
@@ -296,7 +294,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-[#040407] text-white flex flex-col font-sans selection:bg-netflix-red selection:text-white relative overflow-x-hidden">
+      <div className="min-h-screen bg-[#040407] text-white flex flex-col font-sans selection:bg-netflix-red selection:text-white relative overflow-x-clip">
         {/* Luz ambiental cinemática ligera (Oculta en móvil y durante reproducción para fluidez 60 FPS y ahorro de recursos) */}
         {!playingMedia && (
           <div className="ambient-mesh fixed inset-0 pointer-events-none z-0 hidden lg:block" />
@@ -351,7 +349,7 @@ export default function App() {
                       key={item.id}
                       movie={item}
                       isGrid={true}
-                      onPlay={(m) => handleStartPlay(m, 1, 1)}
+                      onPlay={(m) => handleStartPlay(m)}
                       onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                       onToggleMyList={handleToggleMyList}
                       isInMyList={isInMyList(item.id)}
@@ -365,6 +363,8 @@ export default function App() {
                 </div>
               )}
             </motion.div>
+          ) : activeTab === 'channels' ? (
+            <LiveChannels />
           ) : activeTab === 'mylist' ? (
             /* VISTA 2: MI LISTA */
             <motion.div
@@ -393,7 +393,7 @@ export default function App() {
                       key={item.id}
                       movie={item}
                       isGrid={true}
-                      onPlay={(m) => handleStartPlay(m, 1, 1)}
+                      onPlay={(m) => handleStartPlay(m)}
                       onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                       onToggleMyList={handleToggleMyList}
                       isInMyList={true}
@@ -455,7 +455,7 @@ export default function App() {
                   title="Marvel Cinematic Universe (UCM 4K)"
                   badgeText="Acción 4K"
                   movies={catalog.actionMovies}
-                  onPlay={(m) => handleStartPlay(m, 1, 1)}
+                  onPlay={(m) => handleStartPlay(m)}
                   onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                   onToggleMyList={handleToggleMyList}
                   isInMyList={isInMyList}
@@ -465,7 +465,7 @@ export default function App() {
                   title="Warner Bros & HBO Max Originals"
                   badgeText="Prestige TV"
                   movies={catalog.topRatedTv}
-                  onPlay={(m) => handleStartPlay(m, 1, 1)}
+                  onPlay={(m) => handleStartPlay(m)}
                   onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                   onToggleMyList={handleToggleMyList}
                   isInMyList={isInMyList}
@@ -475,7 +475,7 @@ export default function App() {
                   title="Disney & Animación Pixar 4K"
                   badgeText="Familiar"
                   movies={catalog.animationTv}
-                  onPlay={(m) => handleStartPlay(m, 1, 1)}
+                  onPlay={(m) => handleStartPlay(m)}
                   onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                   onToggleMyList={handleToggleMyList}
                   isInMyList={isInMyList}
@@ -485,7 +485,7 @@ export default function App() {
                   title="Star Wars Saga & Ficción Espacial"
                   badgeText="Digital UHD"
                   movies={catalog.scifiMovies}
-                  onPlay={(m) => handleStartPlay(m, 1, 1)}
+                  onPlay={(m) => handleStartPlay(m)}
                   onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                   onToggleMyList={handleToggleMyList}
                   isInMyList={isInMyList}
@@ -530,7 +530,7 @@ export default function App() {
                   featuredPool={allFeaturedPool}
                   featuredIndex={featuredIndex}
                   onSelectFeaturedIndex={(idx) => setFeaturedIndex(idx)}
-                  onPlay={(m) => handleStartPlay(m, 1, 1)}
+                  onPlay={(m) => handleStartPlay(m)}
                   onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                   onToggleMyList={handleToggleMyList}
                   isInMyList={isInMyList(featuredItem.id)}
@@ -545,6 +545,14 @@ export default function App() {
                   activeCategory={activeCategoryFilter}
                   onSelectCategory={setActiveCategoryFilter}
                 />
+              </div>
+
+              <div className="cable-entry-wrap">
+                <button className="cable-entry" onClick={() => handleTabChange('channels')}>
+                  <span className="cable-icon"><Radio aria-hidden="true" /></span>
+                  <span className="text-left"><strong className="block text-xl sm:text-2xl">TV de cable</strong><span className="text-sm text-white/75">Explora canales en vivo por país y género</span></span>
+                  <span className="cable-entry-action">Ver guía <span aria-hidden="true">→</span></span>
+                </button>
               </div>
 
               {/* Franquicias y Estudios Oficiales Estilo Disney+ y HBO Max */}
@@ -583,7 +591,7 @@ export default function App() {
                       title="Películas de Acción y Adrenalina"
                       badgeText="Master 4K"
                       movies={catalog.actionMovies}
-                      onPlay={(m) => handleStartPlay(m, 1, 1)}
+                      onPlay={(m) => handleStartPlay(m)}
                       onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                       onToggleMyList={handleToggleMyList}
                       isInMyList={isInMyList}
@@ -593,7 +601,7 @@ export default function App() {
                       title="Series de Acción y Aventura Épica"
                       badgeText="Temporadas"
                       movies={catalog.actionTv}
-                      onPlay={(m) => handleStartPlay(m, 1, 1)}
+                      onPlay={(m) => handleStartPlay(m)}
                       onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                       onToggleMyList={handleToggleMyList}
                       isInMyList={isInMyList}
@@ -606,7 +614,7 @@ export default function App() {
                       title="Ciencia Ficción & Multiversos"
                       badgeText="Digital UHD"
                       movies={catalog.scifiMovies}
-                      onPlay={(m) => handleStartPlay(m, 1, 1)}
+                      onPlay={(m) => handleStartPlay(m)}
                       onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                       onToggleMyList={handleToggleMyList}
                       isInMyList={isInMyList}
@@ -616,7 +624,7 @@ export default function App() {
                       title="Series de Ficción Futurista"
                       badgeText="Completas"
                       movies={catalog.scifiTv}
-                      onPlay={(m) => handleStartPlay(m, 1, 1)}
+                      onPlay={(m) => handleStartPlay(m)}
                       onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                       onToggleMyList={handleToggleMyList}
                       isInMyList={isInMyList}
@@ -629,7 +637,7 @@ export default function App() {
                       title="Anime 4K en Español Latino & Audio Dual"
                       badgeText="Latino & Sub"
                       movies={catalog.animationTv}
-                      onPlay={(m) => handleStartPlay(m, 1, 1)}
+                      onPlay={(m) => handleStartPlay(m)}
                       onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                       onToggleMyList={handleToggleMyList}
                       isInMyList={isInMyList}
@@ -639,7 +647,7 @@ export default function App() {
                       title="Series y Películas Animadas Destacadas"
                       badgeText="4K UHD"
                       movies={catalog.actionTv}
-                      onPlay={(m) => handleStartPlay(m, 1, 1)}
+                      onPlay={(m) => handleStartPlay(m)}
                       onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                       onToggleMyList={handleToggleMyList}
                       isInMyList={isInMyList}
@@ -651,7 +659,7 @@ export default function App() {
                     title="Terror, Suspenso y Misterio"
                     badgeText="HDR10+"
                     movies={catalog.horrorMovies}
-                    onPlay={(m) => handleStartPlay(m, 1, 1)}
+                    onPlay={(m) => handleStartPlay(m)}
                     onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                     onToggleMyList={handleToggleMyList}
                     isInMyList={isInMyList}
@@ -662,7 +670,7 @@ export default function App() {
                     title="Animación 3D, Dibujos y Anime"
                     badgeText="Audio Latino"
                     movies={catalog.animationTv}
-                    onPlay={(m) => handleStartPlay(m, 1, 1)}
+                    onPlay={(m) => handleStartPlay(m)}
                     onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                     onToggleMyList={handleToggleMyList}
                     isInMyList={isInMyList}
@@ -674,7 +682,7 @@ export default function App() {
                       title="Obras Maestras del Cine"
                       badgeText="Aclamadas"
                       movies={catalog.topRatedMovies}
-                      onPlay={(m) => handleStartPlay(m, 1, 1)}
+                      onPlay={(m) => handleStartPlay(m)}
                       onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                       onToggleMyList={handleToggleMyList}
                       isInMyList={isInMyList}
@@ -684,7 +692,7 @@ export default function App() {
                       title="Series de TV Aclamadas por la Crítica"
                       badgeText="Premios de Oro"
                       movies={catalog.topRatedTv}
-                      onPlay={(m) => handleStartPlay(m, 1, 1)}
+                      onPlay={(m) => handleStartPlay(m)}
                       onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                       onToggleMyList={handleToggleMyList}
                       isInMyList={isInMyList}
@@ -695,7 +703,7 @@ export default function App() {
                     <Top10Row
                       title="Top 10 Películas Más Vistas Hoy"
                       movies={catalog.trendingMovies}
-                      onPlay={(m) => handleStartPlay(m, 1, 1)}
+                      onPlay={(m) => handleStartPlay(m)}
                       onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                       onToggleMyList={handleToggleMyList}
                       isInMyList={isInMyList}
@@ -703,7 +711,7 @@ export default function App() {
                     <Top10Row
                       title="Top 10 Series en Tendencia Hoy"
                       movies={catalog.popularTv}
-                      onPlay={(m) => handleStartPlay(m, 1, 1)}
+                      onPlay={(m) => handleStartPlay(m)}
                       onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                       onToggleMyList={handleToggleMyList}
                       isInMyList={isInMyList}
@@ -717,7 +725,7 @@ export default function App() {
                       <Top10Row
                         title={showSeriesOnly ? "Top 10 Series Más Vistas Hoy" : "Las 10 Más Vistas Hoy en 4K Ultra HD"}
                         movies={showSeriesOnly ? catalog.popularTv : catalog.trendingMovies}
-                        onPlay={(m) => handleStartPlay(m, 1, 1)}
+                        onPlay={(m) => handleStartPlay(m)}
                         onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                         onToggleMyList={handleToggleMyList}
                         isInMyList={isInMyList}
@@ -732,7 +740,7 @@ export default function App() {
                           title="Series Más Aclamadas en 4K"
                           badgeText="Temporadas"
                           movies={catalog.popularTv}
-                          onPlay={(m) => handleStartPlay(m, 1, 1)}
+                          onPlay={(m) => handleStartPlay(m)}
                           onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                           onToggleMyList={handleToggleMyList}
                           isInMyList={isInMyList}
@@ -744,7 +752,7 @@ export default function App() {
                           title="Series en Tendencia Global"
                           badgeText="Top Latino"
                           movies={catalog.trendingTv}
-                          onPlay={(m) => handleStartPlay(m, 1, 1)}
+                          onPlay={(m) => handleStartPlay(m)}
                           onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                           onToggleMyList={handleToggleMyList}
                           isInMyList={isInMyList}
@@ -756,7 +764,7 @@ export default function App() {
                           title="Series de Acción y Aventura Épica"
                           badgeText="Temporadas"
                           movies={catalog.actionTv}
-                          onPlay={(m) => handleStartPlay(m, 1, 1)}
+                          onPlay={(m) => handleStartPlay(m)}
                           onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                           onToggleMyList={handleToggleMyList}
                           isInMyList={isInMyList}
@@ -773,7 +781,7 @@ export default function App() {
                           title="Estrenos en Cine y Cartelera"
                           badgeText="Digital 4K"
                           movies={catalog.nowPlayingMovies}
-                          onPlay={(m) => handleStartPlay(m, 1, 1)}
+                          onPlay={(m) => handleStartPlay(m)}
                           onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                           onToggleMyList={handleToggleMyList}
                           isInMyList={isInMyList}
@@ -785,7 +793,7 @@ export default function App() {
                           title="Películas de Acción y Adrenalina Pura"
                           badgeText="Master 4K"
                           movies={catalog.actionMovies}
-                          onPlay={(m) => handleStartPlay(m, 1, 1)}
+                          onPlay={(m) => handleStartPlay(m)}
                           onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                           onToggleMyList={handleToggleMyList}
                           isInMyList={isInMyList}
@@ -797,7 +805,7 @@ export default function App() {
                           title="Ciencia Ficción y Multiversos Cinemáticos"
                           badgeText="Digital UHD"
                           movies={catalog.scifiMovies}
-                          onPlay={(m) => handleStartPlay(m, 1, 1)}
+                          onPlay={(m) => handleStartPlay(m)}
                           onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                           onToggleMyList={handleToggleMyList}
                           isInMyList={isInMyList}
@@ -809,7 +817,7 @@ export default function App() {
                           title="Noches de Terror, Suspenso y Misterio"
                           badgeText="HDR10+"
                           movies={catalog.horrorMovies}
-                          onPlay={(m) => handleStartPlay(m, 1, 1)}
+                          onPlay={(m) => handleStartPlay(m)}
                           onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                           onToggleMyList={handleToggleMyList}
                           isInMyList={isInMyList}
@@ -821,7 +829,7 @@ export default function App() {
                           title="Obras Maestras Mejor Calificadas de la Historia"
                           badgeText="Aclamadas"
                           movies={catalog.topRatedMovies}
-                          onPlay={(m) => handleStartPlay(m, 1, 1)}
+                          onPlay={(m) => handleStartPlay(m)}
                           onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                           onToggleMyList={handleToggleMyList}
                           isInMyList={isInMyList}
@@ -837,7 +845,7 @@ export default function App() {
                         title="Series Animadas y Anime Populares"
                         badgeText="Audio Latino"
                         movies={catalog.animationTv}
-                        onPlay={(m) => handleStartPlay(m, 1, 1)}
+                        onPlay={(m) => handleStartPlay(m)}
                         onOpenDetails={(m) => setSelectedMovieForDetails(m)}
                         onToggleMyList={handleToggleMyList}
                         isInMyList={isInMyList}
@@ -863,6 +871,7 @@ export default function App() {
               { id: 'home', label: 'Inicio', icon: Home },
               { id: 'movies', label: 'Películas', icon: Film },
               { id: 'series', label: 'Series', icon: Tv },
+              { id: 'channels', label: 'TV de cable', icon: Radio },
               { id: 'brands', label: 'Estudios', icon: Sparkles },
               { id: 'mylist', label: 'Mi Lista', icon: Heart, badgeCount: myList.length }
             ].map((nav) => {
@@ -872,7 +881,7 @@ export default function App() {
                 <button
                   key={nav.id}
                   onClick={() => handleTabChange(nav.id)}
-                  className={`relative flex flex-col items-center justify-center py-1.5 px-2.5 sm:px-3.5 rounded-full transition-all duration-150 cursor-pointer min-w-[56px] sm:min-w-0 active:scale-95 ${isActive
+                  className={`relative flex flex-col items-center justify-center py-1.5 px-1 sm:px-3 rounded-full transition-all duration-150 cursor-pointer flex-1 min-w-0 active:scale-95 ${isActive
                     ? 'bg-white text-black font-bold shadow-[0_4px_18px_rgba(255,255,255,0.35)]'
                     : 'text-white/70 hover:text-white'
                     }`}
@@ -935,7 +944,7 @@ export default function App() {
             <MovieDetailsModal
               movie={selectedMovieForDetails}
               onClose={() => setSelectedMovieForDetails(null)}
-              onPlay={(m, s, e, epTitle, srvId) => handleStartPlay(m, s, e, epTitle, srvId)}
+              onPlay={handleStartPlay}
               onToggleMyList={handleToggleMyList}
               isInMyList={isInMyList(selectedMovieForDetails.id)}
             />
@@ -950,7 +959,6 @@ export default function App() {
               initialSeason={playingMedia.season}
               initialEpisode={playingMedia.episode}
               initialEpisodeTitle={playingMedia.episodeTitle}
-              initialServer={playingMedia.initialServer}
               onClose={handleClosePlayer}
             />
           )}

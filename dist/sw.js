@@ -2,7 +2,7 @@
 // Almacena en caché la interfaz adaptativa y bloquea redes publicitarias a nivel de red,
 // sin interceptar flujos de video .m3u8/.ts ni llamadas dinámicas de streaming.
 
-const CACHE_NAME = 'cineflex-max-4k-v20';
+const CACHE_NAME = 'cineflex-max-4k-v21';
 const APP_SHELL = [
   './manifest.webmanifest',
   './hls.min.js',
@@ -92,7 +92,7 @@ self.addEventListener('fetch', (event) => {
   for (const adPattern of AD_PATTERNS) {
     if (hrefLower.includes(adPattern)) {
       event.respondWith(
-        new Response('', {
+        new Response(null, {
           status: 204,
           statusText: 'No Content (Blocked by CineShield 4K)'
         })

@@ -27,7 +27,7 @@ import {
   Sliders,
   Airplay
 } from 'lucide-react';
-import { STREAM_PROVIDERS, StorageService, MovieAPI, REAL_4K_SOURCES, KNOWN_IMDB_IDS, SPECIAL_MEDIA_ALIASES, resolveMediaAlias } from '../services/movieService';
+import { formatPlaybackTime, StorageService, MovieAPI, KNOWN_IMDB_IDS, SPECIAL_MEDIA_ALIASES } from '../services/movieService';
 import { StreamScannerService } from '../services/streamScannerService';
 import { CastService } from '../services/castService';
 import { AdBlockerService } from '../services/adBlockerService';
@@ -68,6 +68,15 @@ const AUDIO_LANGUAGE_TRACKS = [
     badge: 'ESPAÑA',
     langCode: 'castellano'
   },
+  { id: 'original', label: 'Audio original', shortLabel: 'Original', desc: 'Servidor alternativo con audio original.', badge: 'Original' },
+  {
+    id: 'original_subtitulado',
+    label: 'Audio original (versión subtitulada)',
+    shortLabel: 'Original subtitulado',
+    desc: 'Selecciona la versión subtitulada cuando esté disponible.',
+    badge: 'SUB',
+    langCode: 'subtitulado'
+  },
   {
     id: 'es_ai_voiceover',
     label: 'Español Latino (Doblaje Neutro IA)',
@@ -75,24 +84,33 @@ const AUDIO_LANGUAGE_TRACKS = [
     desc: 'Mantiene el flujo Master 4K y traduce los diálogos con voz en Español en tiempo real',
     badge: '4K + VOZ ES',
     langCode: 'ai_es'
-  },
-  {
-    id: 'en_original_sub_es',
-    label: 'Inglés Original 4K + Subtítulos Español',
-    shortLabel: 'Inglés + Sub ES',
-    desc: 'Audio original Master 4K con subtítulos en Español Latino activados',
-    badge: 'MASTER 4K',
-    langCode: 'subtitulado'
   }
 ];
+
+function getPreferredAudioTrack(tracks) {
+  const latino = tracks.findIndex(({ lang, name }) =>
+    /^es[-_](?:419|mx|ar|cl|co|pe|ve|us)(?:$|[-_])/i.test(lang || '') ||
+    /latino|latam|latin america/i.test(name || '')
+  );
+  if (latino >= 0) return latino;
+  return tracks.findIndex(({ lang, name }) =>
+    /^(?:es|spa)(?:$|[-_])/i.test(lang || '') || /español|spanish|castellano/i.test(name || '')
+  );
+}
+
+function getAudioMode(stream) {
+  if (stream?.lang === 'en') return 'original';
+  if (stream?.isSubtitled) return 'original_subtitulado';
+  if (stream?.isCastellanoDub) return 'es_castellano_dub';
+  return 'es_latino_dub';
+}
 
 export default function VideoPlayerModal({
   movie,
   onClose,
   initialSeason = 1,
   initialEpisode = 1,
-  initialEpisodeTitle = '',
-  initialServer = null
+  initialEpisodeTitle = ''
 }) {
   const specialAlias = SPECIAL_MEDIA_ALIASES[movie?.id] || (movie?.imdb_id ? SPECIAL_MEDIA_ALIASES[movie?.imdb_id] : null);
   const effectiveSeason = specialAlias ? specialAlias.season : initialSeason;
@@ -101,17 +119,8 @@ export default function VideoPlayerModal({
   const effectiveImdbId = specialAlias?.imdbId || movie?.imdb_id || KNOWN_IMDB_IDS[movie?.id] || null;
 
   const initialCachedScan = StreamScannerService.getCachedScan(movie, effectiveSeason, effectiveEpisode);
-  const hasCachedLatinoHls = (initialCachedScan?.directHlsStreams || []).some((s) => s.isLatinoDub && !s.isCamQuality);
-
-  const [selectedServer, setSelectedServer] = useState(
-    initialServer && STREAM_PROVIDERS.some((p) => p.id === initialServer)
-      ? initialServer
-      : hasCachedLatinoHls
-        ? 'native_hls_4k'
-        : 'auto_smart_latino'
-  );
-  const [selectedAudioMode, setSelectedAudioMode] = useState('es_latino_dub');
-  const [playLatinLang, setPlayLatinLang] = useState('latino');
+  const selectedServer = 'native_hls_4k';
+  const [selectedAudioMode, setSelectedAudioMode] = useState(() => getAudioMode(initialCachedScan?.directHlsStreams?.[0]));
   const [selectedResolution, setSelectedResolution] = useState('2160p');
 
   // Menús desplegables (Temporadas/Capítulos, Audio/Idioma, Subtítulos, Calidad 4K)
@@ -119,15 +128,7 @@ export default function VideoPlayerModal({
   const [isCastModalOpen, setIsCastModalOpen] = useState(false);
   const [showStatsHud, setShowStatsHud] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [showTrailer, setShowTrailer] = useState(false);
-  const [iframeKey, setIframeKey] = useState(0);
   const [trailerKey, setTrailerKey] = useState(movie?.trailer_id || null);
-  const [resolvedImdbId, setResolvedImdbId] = useState(
-    effectiveImdbId || initialCachedScan?.imdbId || null
-  );
-  const [isResolvingImdb, setIsResolvingImdb] = useState(
-    !Boolean(effectiveImdbId || initialCachedScan?.imdbId || movie?.customUrl)
-  );
 
   // Estado de Serie y Selector de Temporadas / Capítulos dentro del Reproductor
   const [currentSeason, setCurrentSeason] = useState(effectiveSeason);
@@ -140,13 +141,11 @@ export default function VideoPlayerModal({
 
   // Estados del Auto-Detector Inteligente de Links y Streams HLS
   const [isScanningLinks, setIsScanningLinks] = useState(!Boolean(initialCachedScan));
-  const [scanReport, setScanReport] = useState(initialCachedScan || null);
   const [directHlsStreams, setDirectHlsStreams] = useState(initialCachedScan?.directHlsStreams || []);
-  const [activeHlsIndex, setActiveHlsIndex] = useState(() => {
-    const list = initialCachedScan?.directHlsStreams || [];
-    const latIdx = list.findIndex((s) => s.isLatinoDub);
-    return latIdx >= 0 ? latIdx : 0;
-  });
+  const [activeHlsIndex, setActiveHlsIndex] = useState(0);
+  const [failedStreamUrl, setFailedStreamUrl] = useState('');
+  const [scanAttempt, setScanAttempt] = useState(0);
+  const [playbackAttempt, setPlaybackAttempt] = useState(0);
   const [subtitlesList, setSubtitlesList] = useState(initialCachedScan?.subtitles || []);
   const [activeSubIndex, setActiveSubIndex] = useState(-1);
   const [activeCueText, setActiveCueText] = useState('');
@@ -159,15 +158,13 @@ export default function VideoPlayerModal({
   const videoRef = useRef(null);
   const hlsRef = useRef(null);
   const containerRef = useRef(null);
-  const playLatinReadyRef = useRef(false);
-  const playLatinHandshakeTimerRef = useRef(null);
   const failedServersRef = useRef(new Set());
   const hasStartedPlayingRef = useRef(false);
   const isSeekingRef = useRef(false);
-  const forceResetToZeroRef = useRef(false);
   const seekTimeoutRef = useRef(null);
   const currentLoadedUrlRef = useRef('');
   const resumeTimeRef = useRef(0);
+  const endedVideoRef = useRef(null);
   const lastSavedProgressTimeRef = useRef(0);
   const lastUiTimeUpdateRef = useRef(0);
   const [resumeNotice, setResumeNotice] = useState(null);
@@ -187,13 +184,6 @@ export default function VideoPlayerModal({
   const [isAdBlockModalOpen, setIsAdBlockModalOpen] = useState(false);
   const [blockedAdsCount, setBlockedAdsCount] = useState(AdBlockerService.getBlockedCount());
 
-  // Variables derivadas de proveedor y flujo nativo (declaradas antes de todos los hooks para evitar Temporal Dead Zone)
-  const currentProvider = STREAM_PROVIDERS.find(p => p.id === selectedServer) || STREAM_PROVIDERS[0];
-  const hasMatchingDirectDub =
-    playLatinLang === 'castellano'
-      ? directHlsStreams.some((s) => s.isCastellanoDub)
-      : directHlsStreams.some((s) => s.isLatinoDub);
-
   const activeDirectStream = directHlsStreams[activeHlsIndex] || null;
   const resolvedNativeUrl = movie?.customUrl
     ? movie.customUrl
@@ -209,11 +199,9 @@ export default function VideoPlayerModal({
       activeDirectStream?.type === 'hls')
   );
 
-  const isNativeServer =
-    Boolean(movie?.customUrl) ||
-    isScanningLinks ||
-    (Boolean(currentProvider?.isNative) && Boolean(resolvedNativeUrl)) ||
-    (Boolean(currentProvider?.prefersNativeHls) && hasMatchingDirectDub && Boolean(activeDirectStream?.url));
+  const hasMediaUrl = Boolean(resolvedNativeUrl);
+  const isNativeServer = hasMediaUrl && failedStreamUrl !== resolvedNativeUrl;
+  const serverName = activeDirectStream?.name || (movie?.customUrl ? 'Enlace directo' : 'Reproducción directa');
 
   // BLOQUEO ESTRICTO DEL SCROLL DE LA PÁGINA DE FONDO (iOS Safari, Android Chrome y Desktop)
   useEffect(() => {
@@ -264,7 +252,7 @@ export default function VideoPlayerModal({
     if (!movie) return;
     let cancelled = false;
 
-    if (movie.isTv || activeMenu === 'episodes') {
+    if (movie.isTv) {
       MovieAPI.fetchSeriesDetails(movie.id).then((details) => {
         if (!cancelled && details?.number_of_seasons) {
           setTotalSeasonsCount(Math.max(details.number_of_seasons, 1));
@@ -274,7 +262,7 @@ export default function VideoPlayerModal({
     return () => {
       cancelled = true;
     };
-  }, [movie, activeMenu]);
+  }, [movie]);
 
   useEffect(() => {
     if (!movie || (!movie.isTv && activeMenu !== 'episodes')) return;
@@ -297,129 +285,62 @@ export default function VideoPlayerModal({
     };
   }, [movie, pickerSeason, activeMenu]);
 
-  // 1. AUTO-DETECTOR INTELIGENTE DE LINKS Y SERVIDORES FUNCIONALES (100% ESPAÑOL LATINO • CARGA INSTANTÁNEA)
+  // Buscar enlaces directos para el título o episodio actual.
   useEffect(() => {
     if (!movie) return;
     let cancelled = false;
 
     const cached = StreamScannerService.getCachedScan(movie, currentSeason, currentEpisode);
-    failedServersRef.current = new Set();
-    playLatinReadyRef.current = false;
-    setIsScanningLinks(!Boolean(cached));
+    failedServersRef.current.clear();
+    setFailedStreamUrl('');
+    setDirectHlsStreams(cached?.directHlsStreams || []);
+    setActiveHlsIndex(0);
+    setIsScanningLinks(!movie.customUrl && !cached);
+    setIsLoading(Boolean(movie.customUrl || cached?.directHlsStreams?.length || !cached));
 
-    // Recuperar el minuto exacto donde se quedó el usuario previamente para ESTE episodio
-    let validSavedTime = 0;
-    let saved = null;
-    if (!forceResetToZeroRef.current) {
-      saved = StorageService.getPlaybackProgress(movie.id, movie.isTv, currentSeason, currentEpisode);
-      const isEpisodeMatch = !movie.isTv || (saved && Number(saved.season) === Number(currentSeason) && Number(saved.episode) === Number(currentEpisode));
-      validSavedTime = (saved && isEpisodeMatch && saved.currentTime > 5) ? saved.currentTime : 0;
-    }
-    resumeTimeRef.current = validSavedTime;
-    lastSavedProgressTimeRef.current = validSavedTime;
-    if (validSavedTime === 0) {
-      setCurrentTime(0);
-    }
+    const saved = StorageService.getPlaybackProgress(movie.id, movie.isTv, currentSeason, currentEpisode);
+    resumeTimeRef.current = saved?.currentTime || 0;
+    lastSavedProgressTimeRef.current = resumeTimeRef.current;
+    lastUiTimeUpdateRef.current = resumeTimeRef.current;
+    setCurrentTime(resumeTimeRef.current);
 
-    StorageService.addToHistory(movie, selectedServer, currentSeason, currentEpisode, validSavedTime, validSavedTime > 0 ? (saved?.duration || 0) : 0);
+    StorageService.addToHistory(movie, selectedServer, currentSeason, currentEpisode, resumeTimeRef.current, saved?.duration || 0);
 
     MovieAPI.getTrailer(movie.id, movie.isTv).then((key) => {
       if (!cancelled && key) setTrailerKey(key);
     });
 
-    (async () => {
-      let imdb = specialAlias?.imdbId || movie.imdb_id || KNOWN_IMDB_IDS[movie.id] || cached?.imdbId || null;
-      if (!imdb && !movie.customUrl) {
-        setIsResolvingImdb(true);
-        try {
-          imdb = await MovieAPI.getImdbId(movie.id, movie.isTv);
-        } catch {}
-      }
-      if (!cancelled) {
-        if (imdb) setResolvedImdbId(imdb);
-        setIsResolvingImdb(false);
-      }
-
-      // Fast-Path: inicia la reproducción nativa en cuanto llega el primer flujo en Español Latino 4K/Full HD
-      const handleFastStream = (fastReport) => {
-        if (cancelled || !fastReport) return;
-        if (fastReport.imdbId) {
-          setResolvedImdbId(fastReport.imdbId);
-          setIsResolvingImdb(false);
-        }
-        setScanReport(fastReport);
-        const fastStreams = fastReport.directHlsStreams || [];
-        if (fastStreams.length > 0) {
-          setDirectHlsStreams(fastStreams);
-          const anyHdLat = fastStreams.findIndex((s) => (s.isLatinoDub || s.isCastellanoDub) && !s.isCamQuality);
-          const anyLat = anyHdLat >= 0 ? anyHdLat : fastStreams.findIndex((s) => s.isLatinoDub || s.isCastellanoDub);
-          if (anyHdLat >= 0) {
-            failedServersRef.current.clear();
-            setActiveHlsIndex(anyHdLat);
-            setSelectedServer('native_hls_4k');
-            setSelectedAudioMode(fastStreams[anyHdLat].isCastellanoDub ? 'es_castellano_dub' : 'es_latino_dub');
-          } else if (anyLat >= 0 && !fastStreams[anyLat]?.isCamQuality) {
-            failedServersRef.current.clear();
-            setActiveHlsIndex(anyLat);
-            setSelectedServer('native_hls_4k');
-            setSelectedAudioMode(fastStreams[anyLat].isCastellanoDub ? 'es_castellano_dub' : 'es_latino_dub');
-          } else {
-            // Si el flujo no es HLS nativo, utilizar PlayLatin en Español Latino Oficial
-            setSelectedServer('playlatin_es');
-          }
-        }
-        setIsScanningLinks(false);
-      };
-
-      const report = await StreamScannerService.scanAllWorkingLinks(
-        movie,
-        currentSeason,
-        currentEpisode,
-        imdb,
-        handleFastStream
-      );
-
-      if (cancelled || !report) {
-        if (!cancelled) setIsScanningLinks(false);
-        return;
-      }
-
-      setScanReport(report);
-      if (report.imdbId) {
-        setResolvedImdbId(report.imdbId);
-        setIsResolvingImdb(false);
-      }
-      const streams = report.directHlsStreams || [];
-      setDirectHlsStreams(streams);
-      setSubtitlesList(report.subtitles || []);
-      setIsScanningLinks(false);
-
-      const anyHdLatIdx = streams.findIndex((s) => (s.isLatinoDub || s.isCastellanoDub) && !s.isCamQuality);
-      const anyLatinoIdx = anyHdLatIdx >= 0 ? anyHdLatIdx : streams.findIndex((s) => s.isLatinoDub || s.isCastellanoDub);
-
-      if (anyHdLatIdx >= 0) {
-        failedServersRef.current.clear();
-        setActiveHlsIndex(anyHdLatIdx);
-        setSelectedAudioMode(streams[anyHdLatIdx].isCastellanoDub ? 'es_castellano_dub' : 'es_latino_dub');
-        loadSubtitleTrack(-1);
-        setSelectedServer('native_hls_4k');
-      } else if (anyLatinoIdx >= 0 && !streams[anyLatinoIdx]?.isCamQuality) {
-        failedServersRef.current.clear();
-        setActiveHlsIndex(anyLatinoIdx);
-        setSelectedAudioMode(streams[anyLatinoIdx].isCastellanoDub ? 'es_castellano_dub' : 'es_latino_dub');
-        loadSubtitleTrack(-1);
-        setSelectedServer('native_hls_4k');
-      } else {
-        // Conmutar a PlayLatin Oficial (100% Latino Oficial, 0% Anuncios)
-        setSelectedServer('playlatin_es');
-        setSelectedAudioMode('es_latino_dub');
-      }
-    })();
+    if (!movie.customUrl) {
+      StreamScannerService.scanAllWorkingLinks(movie, currentSeason, currentEpisode, effectiveImdbId)
+        .then((report) => {
+          if (cancelled) return;
+          const streams = report?.directHlsStreams || [];
+          setDirectHlsStreams(streams);
+          setSelectedAudioMode(getAudioMode(streams[0]));
+          if (!cached) setIsLoading(streams.length > 0);
+        })
+        .catch(() => {
+          if (!cancelled) setIsLoading(false);
+        })
+        .finally(() => {
+          if (!cancelled) setIsScanningLinks(false);
+        });
+    }
 
     return () => {
       cancelled = true;
     };
-  }, [movie?.id, movie?.isTv, currentSeason, currentEpisode]);
+  }, [movie?.id, movie?.isTv, currentSeason, currentEpisode, scanAttempt]);
+
+  useEffect(() => {
+    if (!movie?.id || movie.customUrl || !hasMediaUrl) return;
+    let cancelled = false;
+    setSubtitlesList([]);
+    StreamScannerService.fetchSubtitles(movie.id, movie.isTv, currentSeason, currentEpisode).then((tracks) => {
+      if (!cancelled) setSubtitlesList(tracks);
+    });
+    return () => { cancelled = true; };
+  }, [movie?.id, movie?.isTv, movie?.customUrl, currentSeason, currentEpisode, hasMediaUrl]);
 
   // Helper de Autoplay Inteligente: garantiza arranque visual inmediato al 100% en Chrome, Safari, iOS y Android
   const attemptSmartAutoPlay = useCallback((videoEl) => {
@@ -451,237 +372,60 @@ export default function VideoPlayerModal({
     }
   }, []);
 
-  // Iterador Inteligente de Servidores Compatibles (100% Español Latino • 0% Anuncios • Cero Clics Fantasmas)
-  const iterateNextLatinoServer = useCallback((reasonLabel = 'Auto-Detector') => {
-    if (playLatinHandshakeTimerRef.current) {
-      clearTimeout(playLatinHandshakeTimerRef.current);
-      playLatinHandshakeTimerRef.current = null;
-    }
-
-    // 1. Si tenemos múltiples nodos HLS directos (.m3u8) extraídos (StreamWish 4K, VidHide 4K), iterar primero entre ellos sin salir del reproductor nativo <video>
-    if (directHlsStreams.length > 1) {
-      const nextHlsIdx = (activeHlsIndex + 1) % directHlsStreams.length;
-      if (nextHlsIdx !== activeHlsIndex) {
-        setActiveHlsIndex(nextHlsIdx);
-        setSelectedServer('native_hls_4k');
-        setSelectedAudioMode(directHlsStreams[nextHlsIdx]?.isCastellanoDub ? 'es_castellano_dub' : 'es_latino_dub');
-        showToast(`${reasonLabel}: Conectado a ${directHlsStreams[nextHlsIdx]?.name || `Nodo 4K #${nextHlsIdx + 1}`}`);
-        return;
-      }
-    }
-
-    failedServersRef.current.add(selectedServer);
-
-    const hasLatinoHls = directHlsStreams.some((s) => (s.isLatinoDub || s.isCastellanoDub) && !s.isCamQuality);
-    const priorityChain = hasLatinoHls
-      ? ['native_hls_4k', 'auto_smart_latino', 'playlatin_es', 'playlatin_dropload', 'embed69_latino', 'vidsrc_latino', 'embed69_castellano', 'cuevana_latino']
-      : ['auto_smart_latino', 'playlatin_es', 'playlatin_dropload', 'embed69_latino', 'vidsrc_latino', 'embed69_castellano', 'cuevana_latino', 'native_hls_4k'];
-
-    let nextServer = priorityChain.find((id) => id !== selectedServer && !failedServersRef.current.has(id));
-    if (!nextServer) {
-      failedServersRef.current.clear();
-      const currIdx = priorityChain.indexOf(selectedServer);
-      nextServer = currIdx >= 0 ? priorityChain[(currIdx + 1) % priorityChain.length] : priorityChain[0];
-    }
-
+  const selectDirectStream = (index) => {
+    const stream = directHlsStreams[index];
+    if (!stream || (index === activeHlsIndex && !failedStreamUrl)) return;
     stopSpeechSynthesis();
-    playLatinReadyRef.current = false;
-    setShowTrailer(false);
-    setSelectedServer(nextServer);
-    setSelectedAudioMode('es_latino_dub');
-
-    if (directHlsStreams.length > 0) {
-      const serverOrder = ['native_hls_4k', 'auto_smart_latino', 'playlatin_es', 'playlatin_dropload', 'embed69_latino', 'vidsrc_latino', 'embed69_castellano', 'cuevana_latino'];
-      const sIdx = Math.max(0, serverOrder.indexOf(nextServer));
-      const nextIdx = sIdx % directHlsStreams.length;
-      if (nextIdx !== activeHlsIndex) {
-        hasStartedPlayingRef.current = false;
-        isSeekingRef.current = false;
-        setIsLoading(true);
-        setActiveHlsIndex(nextIdx);
-      } else {
-        setIsLoading(false);
-        if (videoRef.current && videoRef.current.paused) {
-          attemptSmartAutoPlay(videoRef.current);
-        }
-      }
-    } else {
-      hasStartedPlayingRef.current = false;
-      isSeekingRef.current = false;
-      setIsLoading(true);
-      setIframeKey((prev) => prev + 1);
+    if (videoRef.current?.currentTime > 0) {
+      saveCurrentProgress();
+      resumeTimeRef.current = videoRef.current.currentTime;
     }
-
-    const prov = STREAM_PROVIDERS.find((p) => p.id === nextServer);
-    showToast(`${reasonLabel}: Conectado a ${prov?.name || 'Servidor 4K'}`);
-  }, [directHlsStreams, activeHlsIndex, selectedServer, stopSpeechSynthesis, showToast, attemptSmartAutoPlay]);
-
-  // 2. ESCUCHAR EVENTOS EN TIEMPO REAL DE PLAYLATIN (Detección automática de idioma y fallos)
-  useEffect(() => {
-    const handleMessage = (event) => {
-      if (!event.data || typeof event.data !== 'object') return;
-      const type = String(event.data.type || '');
-
-      if (type === 'meinecloud:ready') {
-        playLatinReadyRef.current = true;
-        if (playLatinHandshakeTimerRef.current) {
-          clearTimeout(playLatinHandshakeTimerRef.current);
-          playLatinHandshakeTimerRef.current = null;
-        }
-        setIsLoading(false);
-        const versions = Array.isArray(event.data.versions) ? event.data.versions : ['latino'];
-        const hasSpanishInPlayLatin = versions.some((v) => /lat|esp|cast/i.test(String(v)));
-
-        // Si PlayLatin solo tiene subtitulado pero tenemos un stream HLS nativo en Español Latino, usar el nativo
-        if (!hasSpanishInPlayLatin && directHlsStreams.some((s) => s.isLatinoDub)) {
-          const latIdx = directHlsStreams.findIndex((s) => s.isLatinoDub);
-          setActiveHlsIndex(latIdx);
-          setSelectedServer('native_hls_4k');
-          showToast('Auto-Detector: Conmutado a Cineflex 4K Directo para garantizar audio Español Latino');
-          return;
-        }
-
-        showToast(`Servidor Compatible Verificado: Audio ${versions.map((v) => String(v).toUpperCase()).join(' / ')}`);
-      } else if (type === 'meinecloud:error') {
-        if (!isNativeServer) {
-          if (directHlsStreams.length > 0) {
-            setActiveHlsIndex(0);
-            setSelectedServer('native_hls_4k');
-          } else {
-            iterateNextLatinoServer('Auto-Detector: Conmutando a servidor alternativo');
-          }
-        }
-      }
-    };
-
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, [selectedServer, isNativeServer, directHlsStreams, iterateNextLatinoServer, showToast]);
-
-  // Watchdog de 3.5s para Servidores PlayLatin (Conmutación automática ante errores silenciosos o demoras de MeineCloud)
-  useEffect(() => {
-    // Si ya estamos en reproductor nativo, escaneando o en tráiler, limpiar timer y salir
-    if (isNativeServer || isScanningLinks || selectedServer === 'native_hls_4k' || showTrailer) {
-      if (playLatinHandshakeTimerRef.current) {
-        clearTimeout(playLatinHandshakeTimerRef.current);
-        playLatinHandshakeTimerRef.current = null;
-      }
-      return;
-    }
-
-    const isUsingPlayLatinIframe =
-      selectedServer === 'playlatin_es' || selectedServer === 'auto_smart_latino';
-
-    if (!isUsingPlayLatinIframe) {
-      if (playLatinHandshakeTimerRef.current) {
-        clearTimeout(playLatinHandshakeTimerRef.current);
-        playLatinHandshakeTimerRef.current = null;
-      }
-      return;
-    }
-
-    if (playLatinHandshakeTimerRef.current) {
-      clearTimeout(playLatinHandshakeTimerRef.current);
-    }
-
-    playLatinReadyRef.current = false;
+    failedServersRef.current.delete(stream.url);
     hasStartedPlayingRef.current = false;
-
-    playLatinHandshakeTimerRef.current = setTimeout(() => {
-      if (!hasStartedPlayingRef.current && !playLatinReadyRef.current) {
-        if (directHlsStreams.length > 0) {
-          setActiveHlsIndex(0);
-          setSelectedServer('native_hls_4k');
-          setSelectedAudioMode('es_latino_dub');
-          showToast('Auto-Detector: Conmutando a Cineflex 4K Nativo');
-        } else {
-          iterateNextLatinoServer('Auto-Detector: Conmutando a Embed69');
-        }
-      }
-    }, 3800);
-
-    return () => {
-      if (playLatinHandshakeTimerRef.current) {
-        clearTimeout(playLatinHandshakeTimerRef.current);
-        playLatinHandshakeTimerRef.current = null;
-      }
-    };
-  }, [selectedServer, isNativeServer, isScanningLinks, resolvedImdbId, iframeKey, showTrailer, directHlsStreams, iterateNextLatinoServer, showToast]);
-
-  // 3. CAMBIO DE PISTA DE AUDIO / IDIOMA (Garantiza Español Latino en 4K / Full HD)
-  const handleSelectAudioTrack = (trackId) => {
-    stopSpeechSynthesis();
-    setSelectedAudioMode(trackId);
-    setActiveMenu(null);
-
-    if (trackId === 'es_latino_dub' || trackId === 'es_latino_direct') {
-      setPlayLatinLang('latino');
-      const anyLatinoIdx = directHlsStreams.findIndex((s) => s.isLatinoDub);
-      if (anyLatinoIdx >= 0) {
-        setActiveHlsIndex(anyLatinoIdx);
-        setSelectedServer('native_hls_4k');
-      } else {
-        setSelectedServer(resolvedImdbId ? 'playlatin_es' : 'vidsrc_pm');
-      }
-      setShowTrailer(false);
-      hasStartedPlayingRef.current = false;
-      isSeekingRef.current = false;
-      setIsLoading(true);
-      setIframeKey((prev) => prev + 1);
-      loadSubtitleTrack(-1);
-      showToast('Pista activa: Español Latino (0% Anuncios)');
-    } else if (trackId === 'es_castellano_dub') {
-      setPlayLatinLang('castellano');
-      const castIdx = directHlsStreams.findIndex((s) => s.isCastellanoDub);
-      if (castIdx >= 0) {
-        setActiveHlsIndex(castIdx);
-        setSelectedServer('native_hls_4k');
-      } else {
-        setSelectedServer('vidsrc_pm');
-      }
-      setShowTrailer(false);
-      hasStartedPlayingRef.current = false;
-      isSeekingRef.current = false;
-      setIsLoading(true);
-      setIframeKey((prev) => prev + 1);
-      loadSubtitleTrack(-1);
-      showToast('Pista activa: Español Castellano');
-    } else if (trackId === 'es_ai_voiceover') {
-      if (selectedServer !== 'native_hls_4k') {
-        setSelectedServer('native_hls_4k');
-        setShowTrailer(false);
-      }
-      if (activeSubIndex < 0 && subtitlesList.length > 0) {
-        const esIdx = subtitlesList.findIndex((s) => s.isLatino || s.isSpanish);
-        loadSubtitleTrack(esIdx >= 0 ? esIdx : 0);
-      }
-      showToast('Doblaje Neutro en Español Latino activado');
-    } else if (trackId === 'en_original_sub_es') {
-      setSelectedServer('vidsrc_pm');
-      setShowTrailer(false);
-      showToast('Pista activa: Multi-Audio / Subtítulos');
-    }
+    isSeekingRef.current = false;
+    setFailedStreamUrl('');
+    setIsLoading(true);
+    setActiveHlsIndex(index);
+    setSelectedAudioMode(getAudioMode(stream));
   };
 
-  // 4. MOTOR DE REPRODUCCIÓN NATIVA HLS.JS (0% ANUNCIOS, 0% CLICS FANTASMAS)
-  // Si un servidor nativo termina de escanear y no tiene stream directo en el idioma elegido, conmutar al servidor iframe latino
-  useEffect(() => {
-    if (isScanningLinks || showTrailer || movie?.customUrl || hasStartedPlayingRef.current) return;
-    if (isNativeServer && (!activeDirectStream?.url || (selectedServer === 'native_hls_4k' && !activeDirectStream?.isLatinoDub && !activeDirectStream?.isCastellanoDub))) {
-      const fallbackServer = 'auto_smart_latino';
-      setSelectedServer(fallbackServer);
+  const handleStreamFailure = (url) => {
+    if (failedServersRef.current.has(url)) return;
+    failedServersRef.current.add(url);
+    const available = (stream) => !failedServersRef.current.has(stream.url);
+    const sameLanguage = directHlsStreams.findIndex((stream) => available(stream) && getAudioMode(stream) === getAudioMode(activeDirectStream));
+    const nextIndex = sameLanguage >= 0 ? sameLanguage : directHlsStreams.findIndex(available);
+    if (nextIndex >= 0) {
+      selectDirectStream(nextIndex);
+      return;
     }
-  }, [isScanningLinks, isNativeServer, activeDirectStream, selectedServer, showTrailer, movie, resolvedImdbId]);
+    setFailedStreamUrl(url);
+    setIsPlaying(false);
+    setIsLoading(false);
+  };
 
-  // Auto-liberación de pantalla de carga para servidores iframe (PlayLatin, VidSrc, MultiEmbed, etc.)
-  useEffect(() => {
-    if (!isNativeServer && isLoading && !showTrailer) {
-      const t = setTimeout(() => {
-        setIsLoading(false);
-      }, 500);
-      return () => clearTimeout(t);
+  const handleSelectAudioTrack = (trackId) => {
+    setActiveMenu(null);
+    if (trackId === 'es_ai_voiceover') {
+      setSelectedAudioMode(trackId);
+      if (activeSubIndex < 0) {
+        loadSubtitleTrack(subtitlesList.findIndex((track) => track.isSpanish));
+      }
+      return;
     }
-  }, [isNativeServer, isLoading, selectedServer, iframeKey, showTrailer]);
+
+    const castellano = trackId === 'es_castellano_dub';
+    const index = directHlsStreams.findIndex((stream) => {
+      if (trackId === 'original') return stream.lang === 'en';
+      if (trackId === 'original_subtitulado') return stream.isSubtitled;
+      return castellano ? stream.isCastellanoDub : stream.isLatinoDub;
+    });
+    if (index >= 0) {
+      selectDirectStream(index);
+      setSelectedAudioMode(trackId);
+      if (trackId !== 'original_subtitulado') loadSubtitleTrack(-1);
+    }
+  };
 
   // Doblaje Voz IA en Español sincronizado con subtítulos cuando el usuario elige 'es_ai_voiceover'
   useEffect(() => {
@@ -729,7 +473,7 @@ export default function VideoPlayerModal({
   }, [activeCueText, selectedAudioMode, isPlaying, isMuted, volume]);
 
   useEffect(() => {
-    if (!isNativeServer || showTrailer || !videoRef.current || !resolvedNativeUrl) return;
+    if (!isNativeServer || !videoRef.current || !resolvedNativeUrl) return;
 
     // Si ya estamos reproduciendo este mismo stream exacto y HLS está activo, NO reiniciar el reproductor
     if (currentLoadedUrlRef.current === resolvedNativeUrl && hlsRef.current) {
@@ -751,10 +495,12 @@ export default function VideoPlayerModal({
     }
 
     const HlsClass = typeof window !== 'undefined' ? window.Hls : null;
+    let recoveredMediaError = false;
 
     if (isHlsStream && HlsClass && HlsClass.isSupported()) {
       const hls = new HlsClass({
         enableWorker: true,
+        startPosition: resumeTimeRef.current || -1,
         startLevel: 0,
         startFragPrefetch: true,
         maxBufferLength: 24,
@@ -768,6 +514,17 @@ export default function VideoPlayerModal({
       hlsRef.current = hls;
       hls.loadSource(resolvedNativeUrl);
       hls.attachMedia(video);
+
+      let audioSelected = false;
+      const updateAudioTracks = () => {
+        if (!hls.audioTracks?.length) return;
+        setHlsAudioTracks([...hls.audioTracks]);
+        if (audioSelected) return;
+        const preferred = getPreferredAudioTrack(hls.audioTracks);
+        if (preferred >= 0) hls.audioTrack = preferred;
+        setActiveHlsAudioTrack(hls.audioTrack);
+        audioSelected = true;
+      };
 
       hls.on(HlsClass.Events.MANIFEST_PARSED, () => {
         setIsLoading(false);
@@ -783,51 +540,16 @@ export default function VideoPlayerModal({
           setRealResolution(h >= 2160 ? '3840 x 2160 (4K Nativo)' : '3840 x 2160 (Escalado 4K UHD)');
         }
 
-        if (hls.audioTracks && hls.audioTracks.length > 0) {
-          setHlsAudioTracks([...hls.audioTracks]);
-          const esTrackIdx = hls.audioTracks.findIndex(t =>
-            /es|spa|lat|español|spanish/i.test(`${t.name || ''} ${t.lang || ''}`)
-          );
-          if (esTrackIdx >= 0) {
-            hls.audioTrack = esTrackIdx;
-            setActiveHlsAudioTrack(esTrackIdx);
-            setSelectedAudioMode('es_latino_dub');
-          }
-        }
+        updateAudioTracks();
 
         video.muted = isMuted;
         video.volume = volume;
 
-        // Reanudar automáticamente en el minuto exacto guardado
-        if (resumeTimeRef.current > 5) {
-          const resumePoint = resumeTimeRef.current;
-          resumeTimeRef.current = 0;
-          try {
-            video.currentTime = resumePoint;
-            setCurrentTime(resumePoint);
-            const m = Math.floor(resumePoint / 60);
-            const s = Math.floor(resumePoint % 60);
-            const formatted = `${m}:${s < 10 ? '0' : ''}${s}`;
-            setResumeNotice({ time: resumePoint, text: formatted });
-            showToast(`Reanudando reproducción desde el minuto ${formatted}`);
-          } catch (e) {
-            console.warn('Error al reanudar punto de guardado:', e);
-          }
-        } else {
-          try {
-            video.currentTime = 0;
-            setCurrentTime(0);
-          } catch { }
-        }
-
         attemptSmartAutoPlay(video);
       });
 
-      hls.on(HlsClass.Events.AUDIO_TRACKS_UPDATED, () => {
-        if (hls.audioTracks && hls.audioTracks.length > 0) {
-          setHlsAudioTracks([...hls.audioTracks]);
-        }
-      });
+      hls.on(HlsClass.Events.AUDIO_TRACKS_UPDATED, updateAudioTracks);
+      hls.on(HlsClass.Events.AUDIO_TRACK_SWITCHED, (_, { id }) => setActiveHlsAudioTrack(id));
 
       hls.on(HlsClass.Events.ERROR, (_, errData) => {
         if (!errData.fatal) return;
@@ -835,7 +557,8 @@ export default function VideoPlayerModal({
         console.warn('[Cineflex HLS] Error fatal capturado:', errData.type, errData.details);
 
         // Recuperar error de medios/decodificación tras adelantar tiempo
-        if (errData.type === HlsClass.ErrorTypes.MEDIA_ERROR) {
+        if (errData.type === HlsClass.ErrorTypes.MEDIA_ERROR && !recoveredMediaError) {
+          recoveredMediaError = true;
           console.info('[Cineflex HLS] Recuperando error de decodificación tras adelantar...');
           try {
             hls.recoverMediaError();
@@ -843,63 +566,13 @@ export default function VideoPlayerModal({
           return;
         }
 
-        // Si es un error de manifiesto o código de error HTTP >= 400, o nunca inició la reproducción
-        const isManifestFail =
-          errData.details === HlsClass.ErrorDetails.MANIFEST_LOAD_ERROR ||
-          errData.details === HlsClass.ErrorDetails.MANIFEST_LOAD_TIMEOUT ||
-          errData.details === HlsClass.ErrorDetails.MANIFEST_PARSING_ERROR ||
-          (errData.response && errData.response.code >= 400);
-
-        if (isManifestFail || !hasStartedPlayingRef.current) {
-          try {
-            hls.destroy();
-            hlsRef.current = null;
-          } catch { }
-
-          const nextLatinoIdx = directHlsStreams.findIndex(
-            (s, idx) => idx > activeHlsIndex && (selectedServer === 'nova_4k_master' ? true : s.isLatinoDub)
-          );
-          if (nextLatinoIdx >= 0) {
-            setActiveHlsIndex(nextLatinoIdx);
-            showToast(`Auto-Detector: Conmutando a ${directHlsStreams[nextLatinoIdx].name}...`);
-          } else {
-            iterateNextLatinoServer('Auto-Detector Sí o Sí');
-          }
-          return;
-        }
-
-        // Reintentar fragmento de red solo si la reproducción ya estaba en curso
-        if (errData.type === HlsClass.ErrorTypes.NETWORK_ERROR) {
-          console.info('[Cineflex HLS] Reintentando carga de fragmento...');
-          try {
-            hls.startLoad();
-          } catch { }
-          return;
-        }
+        handleStreamFailure(resolvedNativeUrl);
       });
     } else {
       video.muted = isMuted;
       video.volume = volume;
       video.src = resolvedNativeUrl;
       video.load();
-      if (resumeTimeRef.current > 5) {
-        const resumePoint = resumeTimeRef.current;
-        resumeTimeRef.current = 0;
-        try {
-          video.currentTime = resumePoint;
-          setCurrentTime(resumePoint);
-          const m = Math.floor(resumePoint / 60);
-          const s = Math.floor(resumePoint % 60);
-          const formatted = `${m}:${s < 10 ? '0' : ''}${s}`;
-          setResumeNotice({ time: resumePoint, text: formatted });
-          showToast(`Reanudando reproducción desde el minuto ${formatted}`);
-        } catch { }
-      } else {
-        try {
-          video.currentTime = 0;
-          setCurrentTime(0);
-        } catch { }
-      }
       attemptSmartAutoPlay(video);
     }
 
@@ -910,53 +583,59 @@ export default function VideoPlayerModal({
       }
       currentLoadedUrlRef.current = '';
     };
-  }, [isNativeServer, showTrailer, resolvedNativeUrl, isHlsStream, attemptSmartAutoPlay]);
+  }, [isNativeServer, resolvedNativeUrl, isHlsStream, attemptSmartAutoPlay, playbackAttempt]);
 
-  const saveCurrentProgress = useCallback(() => {
-    if (videoRef.current && videoRef.current.currentTime > 3) {
-      const cur = videoRef.current.currentTime;
-      const dur = videoRef.current.duration || 0;
-      if (dur > 30 && cur > dur - 15) {
-        StorageService.clearPlaybackProgress(movie?.id, movie?.isTv, currentSeason, currentEpisode);
-        return;
-      }
-      StorageService.savePlaybackProgress(
-        movie,
-        cur,
-        dur,
-        selectedServer,
-        currentSeason,
-        currentEpisode
-      );
-    }
+  const saveCurrentProgress = useCallback((video = videoRef.current) => {
+    if (!video || endedVideoRef.current === video || resumeTimeRef.current > 0) return;
+    const time = video.currentTime;
+    if (!Number.isFinite(time) || time <= 0) return;
+    lastSavedProgressTimeRef.current = time;
+    StorageService.savePlaybackProgress(movie, time, video.duration, selectedServer, currentSeason, currentEpisode);
   }, [movie, selectedServer, currentSeason, currentEpisode]);
 
-  // Guardar automáticamente al cerrar la ventana, pestaña o salir de la app
-  useEffect(() => {
-    const handleUnload = () => {
-      saveCurrentProgress();
-    };
-    window.addEventListener('beforeunload', handleUnload);
-    window.addEventListener('pagehide', handleUnload);
-    return () => {
-      saveCurrentProgress();
-      window.removeEventListener('beforeunload', handleUnload);
-      window.removeEventListener('pagehide', handleUnload);
-    };
-  }, [saveCurrentProgress]);
+  const restorePlaybackPosition = (video) => {
+    const savedTime = resumeTimeRef.current;
+    if (savedTime <= 0 || video.readyState < 1) return;
+    if (Number.isFinite(video.duration) && savedTime >= video.duration) {
+      resumeTimeRef.current = 0;
+      return;
+    }
+    try {
+      video.currentTime = savedTime;
+    } catch {
+      return;
+    }
+    resumeTimeRef.current = 0;
+    setCurrentTime(savedTime);
+    const formatted = formatPlaybackTime(savedTime);
+    setResumeNotice({ time: savedTime, text: formatted });
+  };
 
-  // 5. CARGAR SUBTÍTULOS EN ESPAÑOL LATINO AUTOMÁTICAMENTE CUANDO EL AUDIO ES INGLÉS O VOZ IA
   useEffect(() => {
-    if (!isNativeServer || showTrailer || !videoRef.current || subtitlesList.length === 0) {
+    const video = videoRef.current;
+    if (!video || !hasMediaUrl) return;
+    const save = () => saveCurrentProgress(video);
+    const saveWhenHidden = () => {
+      if (document.visibilityState === 'hidden') save();
+    };
+    window.addEventListener('pagehide', save);
+    document.addEventListener('visibilitychange', saveWhenHidden);
+    return () => {
+      window.removeEventListener('pagehide', save);
+      document.removeEventListener('visibilitychange', saveWhenHidden);
+    };
+  }, [saveCurrentProgress, hasMediaUrl, resolvedNativeUrl]);
+
+  // Seleccionar subtítulos para enlaces personalizados y voz IA.
+  useEffect(() => {
+    if (!isNativeServer || !videoRef.current || subtitlesList.length === 0) {
       setActiveCueText('');
       return;
     }
 
-    // Si el nodo actual ya tiene Doblaje Español Latino o Castellano, no forzar subtítulos encima a menos que sea Voz IA o Inglés+Sub
     if (
       (activeDirectStream?.isLatinoDub || activeDirectStream?.isCastellanoDub) &&
-      selectedAudioMode !== 'es_ai_voiceover' &&
-      selectedAudioMode !== 'en_original_sub_es'
+      selectedAudioMode !== 'es_ai_voiceover'
     ) {
       loadSubtitleTrack(-1);
       return;
@@ -965,7 +644,7 @@ export default function VideoPlayerModal({
     const spanishIdx = subtitlesList.findIndex(s => s.isLatino || s.isSpanish);
     const targetIdx = spanishIdx >= 0 ? spanishIdx : 0;
     loadSubtitleTrack(targetIdx);
-  }, [subtitlesList, isNativeServer, showTrailer, activeDirectStream, selectedAudioMode]);
+  }, [subtitlesList, isNativeServer, activeDirectStream, selectedAudioMode]);
 
   const loadSubtitleTrack = async (index) => {
     setActiveSubIndex(index);
@@ -1115,118 +794,22 @@ export default function VideoPlayerModal({
 
   if (!movie) return null;
 
-  // Stream URL con soporte de idioma dinámico y espejos directos desencriptados para VidHide y StreamWish/VOE
-  const isScanReportCurrent = Boolean(
-    scanReport &&
-    Number(scanReport.season) === Number(currentSeason) &&
-    Number(scanReport.episode) === Number(currentEpisode)
-  );
-
-  const directDecryptedMirrorUrl = (() => {
-    if (!isScanReportCurrent) return null;
-    const fromStream = directHlsStreams.find((s) => s.isLatinoDub && s.embedUrl)?.embedUrl;
-    if (fromStream) return fromStream;
-    const fromSources = (scanReport?.latinoSources || []).find(
-      (s) => s.url && (s.server === 'vidhide' || String(s.url).includes('morencius'))
-    )?.url;
-    if (fromSources) return fromSources;
-    const anySource = (scanReport?.latinoSources || []).find((s) => s.url)?.url;
-    return anySource || null;
-  })();
-
-  const directStreamwishMirrorUrl = (() => {
-    if (!isScanReportCurrent) return null;
-    const dropSource = (scanReport?.latinoSources || []).find(
-      (s) => s.url && (s.server === 'dropload' || String(s.url).includes('dr0pstream'))
-    )?.url;
-    if (dropSource) return dropSource;
-    const swSource = (scanReport?.latinoSources || []).find(
-      (s) => s.url && (s.server === 'streamwish' || s.server === 'voe' || s.server === 'filemoon' || s.server === 'doodstream')
-    )?.url;
-    if (swSource) {
-      const mCode = swSource.match(/\/(?:e|f|v)\/([a-zA-Z0-9]+)/);
-      if (swSource.includes('hglink') && mCode) {
-        return `https://flaswish.com/e/${mCode[1]}`;
-      }
-      return swSource;
-    }
-    return null;
-  })();
-
-  const streamUrl = currentProvider.getUrl(
-    movie.id,
-    specialAlias ? true : movie.isTv,
-    currentSeason,
-    currentEpisode,
-    resolvedImdbId || specialAlias?.imdbId,
-    playLatinLang
-  );
-
   const activeTrailerKey = movie.trailer_id || trailerKey;
-  const trailerUrl = activeTrailerKey
-    ? `https://www.youtube-nocookie.com/embed/${activeTrailerKey}?autoplay=1&rel=0&vq=hd2160&modestbranding=1&hl=es`
-    : null;
-
-  const handleServerChange = (serverId) => {
-    if (playLatinHandshakeTimerRef.current) {
-      clearTimeout(playLatinHandshakeTimerRef.current);
-      playLatinHandshakeTimerRef.current = null;
-    }
-    playLatinReadyRef.current = false;
-    stopSpeechSynthesis();
-    setShowTrailer(false);
-    setSelectedServer(serverId);
-    setActiveMenu(null);
-    setSelectedAudioMode('es_latino_dub');
-    setPlayLatinLang('latino');
-    loadSubtitleTrack(-1);
-
-    if (directHlsStreams.length > 0) {
-      // Asignar a cada botón de servidor un nodo espejo HLS directo distinto cuando hay varios disponibles
-      const byProvider = directHlsStreams.findIndex((s) => s.providerId === serverId);
-      const serverOrder = ['native_hls_4k', 'auto_smart_latino', 'playlatin_es', 'embed69_latino', 'vidsrc_latino', 'autoembed_latino', 'vidsrc_cc', 'multiembed_global'];
-      const sIdx = Math.max(0, serverOrder.indexOf(serverId));
-      const nextIdx = byProvider >= 0 ? byProvider : (sIdx % directHlsStreams.length);
-
-      if (nextIdx !== activeHlsIndex) {
-        hasStartedPlayingRef.current = false;
-        isSeekingRef.current = false;
-        setIsLoading(true);
-        setActiveHlsIndex(nextIdx);
-      } else {
-        setIsLoading(false);
-        if (videoRef.current && videoRef.current.paused) {
-          attemptSmartAutoPlay(videoRef.current);
-        }
-      }
-    } else {
-      hasStartedPlayingRef.current = false;
-      isSeekingRef.current = false;
-      setIsLoading(true);
-      setIframeKey(prev => prev + 1);
-    }
-
-    const provObj = STREAM_PROVIDERS.find((p) => p.id === serverId);
-    showToast(`${provObj?.name || 'Servidor 4K'} activado (Español Latino Oficial • 0% Anuncios)`);
-    StorageService.addToHistory(movie, serverId, currentSeason, currentEpisode);
-  };
-
-  const handleOpenTrailer = () => {
-    stopSpeechSynthesis();
-    setShowTrailer(true);
-    setActiveMenu(null);
-    setIsLoading(true);
-    setIframeKey(prev => prev + 1);
-  };
+  const trailerUrl = activeTrailerKey ? `https://www.youtube.com/watch?v=${encodeURIComponent(activeTrailerKey)}` : null;
 
   const handleReload = () => {
+    saveCurrentProgress();
     stopSpeechSynthesis();
-    setIsLoading(true);
-    setIframeKey(prev => prev + 1);
-    if (videoRef.current) {
-      videoRef.current.load();
-      videoRef.current.play().catch(() => { });
+    failedServersRef.current.clear();
+    if (!movie.customUrl) {
+      StreamScannerService.clearCachedScan(movie, currentSeason, currentEpisode);
+      setIsScanningLinks(true);
+      setDirectHlsStreams([]);
+      setScanAttempt((attempt) => attempt + 1);
     }
+    setFailedStreamUrl('');
+    setIsLoading(true);
+    setPlaybackAttempt((attempt) => attempt + 1);
   };
 
   const handleModalClose = () => {
@@ -1236,110 +819,48 @@ export default function VideoPlayerModal({
 
   const handleRestartFromBeginning = () => {
     if (videoRef.current) {
+      resumeTimeRef.current = 0;
+      lastSavedProgressTimeRef.current = 0;
       videoRef.current.currentTime = 0;
       setCurrentTime(0);
       setResumeNotice(null);
       StorageService.clearPlaybackProgress(movie.id, movie.isTv, currentSeason, currentEpisode);
-      showToast('Reproduciendo desde el inicio (0:00)');
+      showToast('Reproduciendo desde el inicio (00:00)');
     }
   };
 
   const handleSelectSeasonAndEpisode = (seasonNum, epNum, epName = '') => {
+    if (currentSeason === seasonNum && currentEpisode === epNum) {
+      setActiveMenu(null);
+      return;
+    }
     saveCurrentProgress();
     stopSpeechSynthesis();
-    forceResetToZeroRef.current = true;
+    seekTimeoutRef.current && clearTimeout(seekTimeoutRef.current);
     hasStartedPlayingRef.current = false;
     isSeekingRef.current = false;
-    currentLoadedUrlRef.current = '';
     resumeTimeRef.current = 0;
-    lastSavedProgressTimeRef.current = 0;
-    setCurrentTime(0);
     setDuration(0);
     setBuffered(0);
     setResumeNotice(null);
     setDirectHlsStreams([]);
     setActiveHlsIndex(0);
-    if (videoRef.current) {
-      try {
-        videoRef.current.pause();
-        videoRef.current.currentTime = 0;
-        videoRef.current.removeAttribute('src');
-        videoRef.current.load();
-      } catch { }
-    }
     setCurrentSeason(seasonNum);
     setPickerSeason(seasonNum);
     setCurrentEpisode(epNum);
     setEpisodeTitle(epName || `Capítulo ${epNum}`);
     setActiveMenu(null);
-    setShowTrailer(false);
+    setIsScanningLinks(true);
     setIsLoading(true);
-    setIframeKey(prev => prev + 1);
-    showToast(`Reproduciendo Temporada ${seasonNum} • Capítulo ${epNum}`);
+    const url = new URL(window.location.href);
+    url.searchParams.set('s', seasonNum);
+    url.searchParams.set('e', epNum);
+    window.history.replaceState(window.history.state, '', url.toString());
   };
 
-  const handleNextEpisode = () => {
-    saveCurrentProgress();
-    stopSpeechSynthesis();
-    forceResetToZeroRef.current = true;
-    hasStartedPlayingRef.current = false;
-    isSeekingRef.current = false;
-    currentLoadedUrlRef.current = '';
-    resumeTimeRef.current = 0;
-    lastSavedProgressTimeRef.current = 0;
-    setCurrentTime(0);
-    setDuration(0);
-    setBuffered(0);
-    setResumeNotice(null);
-    setDirectHlsStreams([]);
-    setActiveHlsIndex(0);
-    if (videoRef.current) {
-      try {
-        videoRef.current.pause();
-        videoRef.current.currentTime = 0;
-        videoRef.current.removeAttribute('src');
-        videoRef.current.load();
-      } catch { }
-    }
-    const nextEp = currentEpisode + 1;
-    setCurrentEpisode(nextEp);
-    setEpisodeTitle(`Capítulo ${nextEp}`);
-    setIsLoading(true);
-    setIframeKey(prev => prev + 1);
-    showToast(`Siguiente: Temporada ${currentSeason} • Capítulo ${nextEp}`);
-  };
-
+  const handleNextEpisode = () => handleSelectSeasonAndEpisode(currentSeason, currentEpisode + 1);
   const handlePrevEpisode = () => {
-    if (currentEpisode > 1) {
-      saveCurrentProgress();
-      stopSpeechSynthesis();
-      forceResetToZeroRef.current = true;
-      hasStartedPlayingRef.current = false;
-      isSeekingRef.current = false;
-      currentLoadedUrlRef.current = '';
-      resumeTimeRef.current = 0;
-      lastSavedProgressTimeRef.current = 0;
-      setCurrentTime(0);
-      setDuration(0);
-      setBuffered(0);
-      setResumeNotice(null);
-      setDirectHlsStreams([]);
-      setActiveHlsIndex(0);
-      if (videoRef.current) {
-        try {
-          videoRef.current.pause();
-          videoRef.current.currentTime = 0;
-          videoRef.current.removeAttribute('src');
-          videoRef.current.load();
-        } catch { }
-      }
-      const prevEp = currentEpisode - 1;
-      setCurrentEpisode(prevEp);
-      setEpisodeTitle(`Capítulo ${prevEp}`);
-      setIsLoading(true);
-      setIframeKey(prev => prev + 1);
-      showToast(`Anterior: Temporada ${currentSeason} • Capítulo ${prevEp}`);
-    }
+    if (currentEpisode > 1) handleSelectSeasonAndEpisode(currentSeason, currentEpisode - 1);
   };
 
   const togglePlayPause = () => {
@@ -1458,20 +979,8 @@ export default function VideoPlayerModal({
     }
   };
 
-  const formatTime = (secs) => {
-    if (isNaN(secs) || secs < 0) return '00:00';
-    const h = Math.floor(secs / 3600);
-    const m = Math.floor((secs % 3600) / 60);
-    const s = Math.floor(secs % 60);
-    if (h > 0) {
-      return `${h}:${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
-    }
-    return `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
-  };
-
   const currentQualityObj = RESOLUTION_OPTIONS.find(q => q.id === selectedResolution) || RESOLUTION_OPTIONS[0];
   const currentAudioObj = AUDIO_LANGUAGE_TRACKS.find(a => a.id === selectedAudioMode) || AUDIO_LANGUAGE_TRACKS[0];
-  const latinoSourcesCount = scanReport?.latinoSources?.length || 0;
 
   return (
     <motion.div
@@ -1559,11 +1068,7 @@ export default function VideoPlayerModal({
             <div className="flex items-center space-x-1.5 text-[10px] sm:text-[11px] text-white/60 font-medium truncate">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
               <span className="text-white/85 font-semibold truncate">
-                {showTrailer
-                  ? 'Tráiler Oficial 4K'
-                  : selectedServer === 'auto_smart_latino' && activeDirectStream?.name
-                    ? `Smart Auto → ${activeDirectStream.name}`
-                    : currentProvider.name}
+                {serverName}
               </span>
               <span className="hidden xs:inline">·</span>
               <span className="hidden xs:inline text-emerald-300 font-semibold truncate">
@@ -1598,8 +1103,9 @@ export default function VideoPlayerModal({
           {/* Conmutador Rápido en 1 Clic: LATINO 4K / CASTELLANO */}
           <div className="hidden lg:flex items-center bg-white/[0.06] border border-white/[0.12] rounded-full p-0.5 text-[11px] font-semibold">
             <button
+              disabled={!directHlsStreams.some((stream) => stream.isLatinoDub)}
               onClick={() => handleSelectAudioTrack('es_latino_dub')}
-              className={`px-3 py-1 rounded-full transition-all cursor-pointer flex items-center space-x-1.5 ${playLatinLang === 'latino' && selectedAudioMode !== 'en_original_sub_es'
+              className={`px-3 py-1 rounded-full transition-all cursor-pointer flex items-center space-x-1.5 ${selectedAudioMode === 'es_latino_dub' || selectedAudioMode === 'es_latino_direct'
                   ? 'bg-emerald-500 text-black font-bold shadow'
                   : 'text-white/75 hover:text-white'
                 }`}
@@ -1609,8 +1115,9 @@ export default function VideoPlayerModal({
               <span>Latino 4K</span>
             </button>
             <button
+              disabled={!directHlsStreams.some((stream) => stream.isCastellanoDub)}
               onClick={() => handleSelectAudioTrack('es_castellano_dub')}
-              className={`px-3 py-1 rounded-full transition-all cursor-pointer ${playLatinLang === 'castellano' && selectedAudioMode === 'es_castellano_dub'
+              className={`px-3 py-1 rounded-full transition-all cursor-pointer ${selectedAudioMode === 'es_castellano_dub'
                   ? 'bg-white text-black font-bold shadow'
                   : 'text-white/75 hover:text-white'
                 }`}
@@ -1627,7 +1134,7 @@ export default function VideoPlayerModal({
                 ? 'bg-white text-black border-white shadow-lg'
                 : 'bg-white/[0.09] hover:bg-white/[0.15] text-white border-white/[0.14]'
               }`}
-            title="Cambiar Pista de Audio / Idioma (Español Latino, Castellano, Inglés)"
+            title="Cambiar pista de audio"
           >
             <Headphones className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <span className="truncate max-w-[78px] sm:max-w-none">
@@ -1800,11 +1307,13 @@ export default function VideoPlayerModal({
               {/* CONTENIDO 1: MENÚ DE PISTAS DE AUDIO E IDIOMA */}
               {activeMenu === 'audio' && (
                 <div className="space-y-2">
-                  <p className="text-[11px] text-gray-400 leading-relaxed">
-                    Elige el idioma del audio. Si el Servidor 1 tiene pista única en inglés, puedes cambiar a <strong>Doblaje Español Latino Oficial</strong> o activar la <strong>Voz IA en Español</strong>:
-                  </p>
-
-                  {AUDIO_LANGUAGE_TRACKS.map((track) => {
+                  {AUDIO_LANGUAGE_TRACKS.filter(({ id }) => {
+                    if (id === 'es_ai_voiceover') return subtitlesList.length > 0;
+                    if (id === 'original') return directHlsStreams.some((stream) => stream.lang === 'en');
+                    if (id === 'original_subtitulado') return directHlsStreams.some((stream) => stream.isSubtitled);
+                    if (id === 'es_castellano_dub') return directHlsStreams.some((stream) => stream.isCastellanoDub);
+                    return directHlsStreams.some((stream) => stream.isLatinoDub);
+                  }).map((track) => {
                     const isSelected = selectedAudioMode === track.id;
                     return (
                       <button
@@ -2022,31 +1531,16 @@ export default function VideoPlayerModal({
 
                 <div className="flex items-center space-x-2 truncate">
                   <span className="text-white text-xs sm:text-sm font-black tracking-tight truncate">
-                    {showTrailer ? 'Tráiler 4K...' : currentProvider.name}
-                  </span>
-                  <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full shrink-0">
-                    {currentProvider.ping || '4ms'}
+                    {isScanningLinks ? 'Buscando servidores directos…' : `Conectando a ${serverName}…`}
                   </span>
                 </div>
-
-                {!showTrailer && (
-                  <motion.button
-                    whileHover={{ scale: 1.1 }}
-                    whileTap={{ scale: 0.9 }}
-                    onClick={() => iterateNextLatinoServer('Cambio Rápido')}
-                    className="p-1 rounded-full bg-white/10 hover:bg-white/20 text-white/80 hover:text-white transition-all cursor-pointer shrink-0"
-                    title="Saltar al siguiente servidor disponible"
-                  >
-                    <RotateCw className="w-3.5 h-3.5 text-netflix-red" />
-                  </motion.button>
-                )}
               </div>
             </motion.div>
           )}
         </AnimatePresence>
 
         {/* REPRODUCTOR 1: MODO NATIVO HLS / MP4 4K (100% Responsivo en Celular, Tablet y PC) */}
-        {isNativeServer && !showTrailer ? (
+        {isNativeServer ? (
           <div
             onClick={handleVideoTouchOrClick}
             className="relative w-full h-full flex items-center justify-center overflow-hidden z-10"
@@ -2068,9 +1562,7 @@ export default function VideoPlayerModal({
                   return;
                 }
                 console.warn('[Cineflex Video] Fallo en stream HTML5 nativo:', err);
-                if (!hasStartedPlayingRef.current) {
-                  iterateNextLatinoServer('Auto-Detector Sí o Sí');
-                }
+                handleStreamFailure(resolvedNativeUrl);
               }}
               onPlay={() => setIsPlaying(true)}
               onPause={() => {
@@ -2080,11 +1572,15 @@ export default function VideoPlayerModal({
               onSeeking={() => {
                 isSeekingRef.current = true;
               }}
-              onSeeked={() => {
+              onSeeked={(event) => {
+                isSeekingRef.current = false;
                 setIsLoading(false);
-                setTimeout(() => {
-                  isSeekingRef.current = false;
-                }, 400);
+                if (event.currentTarget.currentTime === 0 && resumeTimeRef.current === 0 && lastSavedProgressTimeRef.current > 0) {
+                  lastSavedProgressTimeRef.current = 0;
+                  StorageService.clearPlaybackProgress(movie.id, movie.isTv, currentSeason, currentEpisode);
+                } else {
+                  saveCurrentProgress(event.currentTarget);
+                }
               }}
               onWaiting={() => {
                 if (!hasStartedPlayingRef.current) {
@@ -2094,10 +1590,11 @@ export default function VideoPlayerModal({
               onPlaying={() => {
                 setIsLoading(false);
                 hasStartedPlayingRef.current = true;
+                endedVideoRef.current = null;
                 isSeekingRef.current = false;
               }}
               onTimeUpdate={() => {
-                if (videoRef.current && !isSeekingRef.current) {
+                if (videoRef.current && !isSeekingRef.current && resumeTimeRef.current === 0) {
                   const cur = videoRef.current.currentTime;
                   const dur = videoRef.current.duration || 0;
                   // Throttle UI state updates (~2.5 FPS) para ahorrar recursos de CPU/GPU
@@ -2111,61 +1608,21 @@ export default function VideoPlayerModal({
                       setBuffered(videoRef.current.buffered.end(videoRef.current.buffered.length - 1));
                     }
                   }
-                  // Guardar el minuto exacto donde se quedó el usuario de forma persistente
-                  if (cur > 4 && Math.abs(cur - lastSavedProgressTimeRef.current) > 3.5) {
-                    lastSavedProgressTimeRef.current = cur;
-                    StorageService.savePlaybackProgress(
-                      movie,
-                      cur,
-                      dur,
-                      selectedServer,
-                      currentSeason,
-                      currentEpisode
-                    );
+                  if (Math.abs(cur - lastSavedProgressTimeRef.current) >= 3) {
+                    saveCurrentProgress(videoRef.current);
                   }
                 }
               }}
-              onLoadedMetadata={() => {
-                setIsLoading(false);
-                if (videoRef.current) {
-                  const dur = videoRef.current.duration || 0;
-                  setDuration(dur);
-
-                  // Reanudar automáticamente en el minuto exacto donde se quedó el usuario para este episodio
-                  if (!forceResetToZeroRef.current && resumeTimeRef.current > 5 && resumeTimeRef.current < dur - 15) {
-                    const resumePoint = resumeTimeRef.current;
-                    resumeTimeRef.current = 0;
-                    try {
-                      videoRef.current.currentTime = resumePoint;
-                      setCurrentTime(resumePoint);
-                      const m = Math.floor(resumePoint / 60);
-                      const s = Math.floor(resumePoint % 60);
-                      const formatted = `${m}:${s < 10 ? '0' : ''}${s}`;
-                      setResumeNotice({ time: resumePoint, text: formatted });
-                      showToast(`Reanudando reproducción desde el minuto ${formatted}`);
-                    } catch (e) {
-                      console.warn('Error reanudando minuto guardado:', e);
-                    }
-                  } else {
-                    forceResetToZeroRef.current = false;
-                    try {
-                      videoRef.current.currentTime = 0;
-                      setCurrentTime(0);
-                    } catch { }
-                  }
-                }
+              onLoadedMetadata={(event) => {
+                setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0);
+                restorePlaybackPosition(event.currentTarget);
               }}
-              onCanPlay={() => {
+              onCanPlay={(event) => {
+                restorePlaybackPosition(event.currentTarget);
                 setIsLoading(false);
-                if (forceResetToZeroRef.current && videoRef.current) {
-                  try {
-                    videoRef.current.currentTime = 0;
-                    setCurrentTime(0);
-                  } catch { }
-                  forceResetToZeroRef.current = false;
-                }
               }}
-              onEnded={() => {
+              onEnded={(event) => {
+                endedVideoRef.current = event.currentTarget;
                 StorageService.clearPlaybackProgress(movie.id, movie.isTv, currentSeason, currentEpisode);
                 if (movie.isTv) handleNextEpisode();
               }}
@@ -2215,28 +1672,6 @@ export default function VideoPlayerModal({
                 </motion.div>
               )}
             </AnimatePresence>
-
-            {/* Selector rápido de Nodos HLS Directos (arriba a la derecha) */}
-            {(selectedServer === 'native_hls_4k' || selectedServer === 'auto_smart_latino') && directHlsStreams.length > 1 && controlsVisible && (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="absolute top-2.5 right-3 sm:right-6 z-20 flex items-center space-x-1 bg-black/80 backdrop-blur-xl px-2.5 py-1 rounded-full border border-white/15 max-w-[90vw] overflow-x-auto no-scrollbar"
-              >
-                <span className="text-[9px] sm:text-[10px] font-black text-emerald-400 uppercase mr-1 shrink-0">Nodos:</span>
-                {directHlsStreams.slice(0, 4).map((node, idx) => (
-                  <button
-                    key={node.id}
-                    onClick={() => setActiveHlsIndex(idx)}
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition-all shrink-0 ${activeHlsIndex === idx
-                        ? 'bg-white text-black'
-                        : 'bg-white/10 text-gray-300 hover:text-white'
-                      }`}
-                  >
-                    #{idx + 1} ({node.ping})
-                  </button>
-                ))}
-              </div>
-            )}
 
             {/* Botón Flotante de 1 Toque para Activar Sonido cuando el navegador aplicó política de Autoplay Silencioso */}
             <AnimatePresence>
@@ -2290,7 +1725,7 @@ export default function VideoPlayerModal({
               {/* Fila 1: Línea de Tiempo Táctil + Tiempo */}
               <div className="flex items-center space-x-2">
                 <span className="text-[10px] sm:text-xs font-mono text-gray-200 shrink-0">
-                  {formatTime(currentTime)}
+                  {formatPlaybackTime(currentTime)}
                 </span>
                 <input
                   type="range"
@@ -2302,7 +1737,7 @@ export default function VideoPlayerModal({
                   className="touch-scrubber flex-1 h-2 bg-white/25 rounded-lg cursor-pointer accent-netflix-red"
                 />
                 <span className="text-[10px] sm:text-xs font-mono text-gray-400 shrink-0">
-                  {formatTime(duration)}
+                  {formatPlaybackTime(duration)}
                 </span>
               </div>
 
@@ -2397,63 +1832,16 @@ export default function VideoPlayerModal({
             </motion.div>
           </div>
         ) : (
-          /* REPRODUCTOR 2: SERVIDORES EN ESPAÑOL LATINO (Con blindaje Sandbox 0% Anuncios y 0% Clics Fantasmas) */
-          <div className="relative w-full h-full flex items-center justify-center p-0 sm:p-2 md:p-4 z-10">
-            <div className="relative w-full h-full max-w-7xl sm:aspect-video flex items-center justify-center">
-              {(isLoading || isScanningLinks || (!showTrailer && isResolvingImdb)) && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/75 backdrop-blur-sm z-20 pointer-events-none space-y-3">
-                  <div className="w-10 h-10 border-3 border-white/20 border-t-netflix-red rounded-full animate-spin" />
-                  <span className="text-white text-xs sm:text-sm font-bold tracking-tight text-center px-4">
-                    {isScanningLinks || isResolvingImdb
-                      ? 'Conectando flujo directo 4K / Full HD en Español Latino (0% anuncios)...'
-                      : `Cargando ${currentProvider.name}...`}
-                  </span>
-                </div>
-              )}
-              {/* Banner Rápido si hay flujo Nativo 4K disponible */}
-              {!isScanningLinks && directHlsStreams.length > 0 && !showTrailer && (
-                <div className="absolute top-3 inset-x-3 sm:inset-x-8 z-30 flex items-center justify-between p-2.5 sm:p-3 rounded-2xl bg-gradient-to-r from-emerald-600/95 via-teal-700/95 to-emerald-900/95 border border-emerald-400/40 shadow-[0_8px_30px_rgba(16,185,129,0.5)] backdrop-blur-xl animate-fadeIn">
-                  <div className="flex items-center space-x-2 text-white min-w-0">
-                    <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-amber-300 animate-pulse shrink-0" />
-                    <div className="truncate">
-                      <p className="text-xs sm:text-sm font-black tracking-tight truncate">Flujo Nativo 4K Disponible (0% Anuncios)</p>
-                      <p className="text-[10px] sm:text-xs text-emerald-100 font-medium truncate hidden sm:block">Reproduce sin anuncios externos y con pausa nativa</p>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => {
-                      setSelectedServer('native_hls_4k');
-                      setActiveHlsIndex(0);
-                    }}
-                    className="px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-full bg-white text-black font-black text-xs hover:bg-neutral-100 active:scale-95 transition-all shadow-lg cursor-pointer shrink-0 ml-2"
-                  >
-                    Activar Nativo
-                  </button>
-                </div>
-              )}
-
-              {!isScanningLinks && (showTrailer ? trailerUrl : (!isResolvingImdb && streamUrl)) && (
-                <iframe
-                  key={`${selectedServer}_${playLatinLang}_s${currentSeason}_e${currentEpisode}_${iframeKey}`}
-                  src={showTrailer ? trailerUrl : streamUrl}
-                  title={`Reproductor ${movie.title}`}
-                  className="w-full h-full sm:rounded-2xl shadow-[0_28px_80px_rgba(0,0,0,0.95)] border-0 sm:border sm:border-white/[0.14] bg-[#040407]"
-                  allowFullScreen
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-                  referrerPolicy="origin"
-                  sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"
-                  onLoad={() => {
-                    setIsLoading(false);
-                  }}
-                  onError={() => {
-                    if (!hasStartedPlayingRef.current) {
-                      iterateNextLatinoServer('Auto-Detector');
-                    }
-                  }}
-                />
-              )}
+          !isScanningLinks && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-6 text-center" role="status">
+              <p className="text-sm font-semibold text-white">
+                {failedStreamUrl ? 'El servidor directo no pudo reproducir el video.' : 'No encontramos servidores directos para este título.'}
+              </p>
+              <button onClick={handleReload} className="rounded-full bg-netflix-red px-4 py-2 text-sm font-semibold text-white">
+                Reintentar
+              </button>
             </div>
-          </div>
+          )
         )}
 
       </main>
@@ -2466,60 +1854,27 @@ export default function VideoPlayerModal({
       >
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2">
 
-          {/* Carrusel Horizontal Deslizable de Servidores + Botón de Iteración Rápida (Ancho completo en celular) */}
-          <div className="flex items-center space-x-1.5 sm:space-x-2 overflow-x-auto no-scrollbar py-0.5 w-full sm:flex-1 min-w-0">
-            <button
-              onClick={() => iterateNextLatinoServer('Iterador Rápido')}
-              className="px-3 py-1.5 rounded-full bg-gradient-to-r from-netflix-red to-rose-600 hover:from-red-600 hover:to-rose-500 active:scale-95 transition-transform text-white text-[11px] sm:text-xs font-black flex items-center space-x-1.5 shrink-0 shadow-[0_4px_16px_rgba(229,9,20,0.45)] cursor-pointer border border-white/20"
-              title="Iterar instantáneamente al siguiente servidor en Español Latino"
-            >
-              <RotateCw className="w-3 h-3" />
-              <span>Iterar Servidor</span>
-            </button>
-
-            {STREAM_PROVIDERS.map((provider) => {
-              const isActive = !showTrailer && selectedServer === provider.id;
-              const statusObj = scanReport?.serverStatuses?.[provider.id];
-              const isVerifiedOnline = statusObj ? statusObj.online : true;
-              const livePing = statusObj?.ping || provider.ping;
-
-              return (
-                <button
-                  key={provider.id}
-                  onClick={() => handleServerChange(provider.id)}
-                  className={`relative px-3 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition-all active:scale-95 flex items-center space-x-1.5 shrink-0 whitespace-nowrap cursor-pointer ${isActive
-                      ? 'bg-white text-black font-bold shadow-[0_4px_16px_rgba(255,255,255,0.35)]'
-                      : 'text-white/80 hover:text-white bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.12]'
-                    }`}
-                >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${isVerifiedOnline ? 'bg-emerald-500' : 'bg-amber-400'
-                      }`}
-                  />
-                  <span>{provider.name}</span>
-                  <span className={`text-[9px] px-1.5 py-0.2 rounded-full font-bold ${isActive ? 'bg-black/10 text-black/80' : 'bg-white/10 text-white/60'
-                    }`}>
-                    {provider.badge}
-                  </span>
-                  <span className={`text-[9px] font-mono hidden md:inline ${isActive ? 'text-black/60' : 'text-emerald-400/80'
-                    }`}>
-                    {livePing}
-                  </span>
-                </button>
-              );
-            })}
-
-            {activeTrailerKey && (
-              <button
-                onClick={handleOpenTrailer}
-                className={`relative px-3 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition-all active:scale-95 flex items-center space-x-1.5 shrink-0 whitespace-nowrap cursor-pointer ${showTrailer
-                    ? 'bg-white text-black font-bold shadow-lg'
-                    : 'text-white/80 hover:text-white bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.12]'
-                  }`}
-              >
-                <Youtube className={`w-3.5 h-3.5 ${showTrailer ? 'text-netflix-red' : 'text-red-400'}`} />
-                <span>Tráiler 4K</span>
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 w-full sm:flex-1 min-w-0" aria-label="Servidores directos">
+            {directHlsStreams.length > 0 && (
+              <label className="flex min-w-0 items-center gap-3 text-xs font-semibold">
+                Servidor
+                <select className="min-h-11 min-w-0 max-w-[50vw] rounded-lg border border-white/20 bg-zinc-900 px-2 text-white" value={activeHlsIndex} onChange={(event) => selectDirectStream(Number(event.target.value))}>
+                  {directHlsStreams.map((stream, index) => (
+                    <option key={stream.url} value={index}>{index + 1}. {stream.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {directHlsStreams.length > 1 && (
+              <button className="min-h-11 shrink-0 rounded-lg bg-white px-3 text-xs font-bold text-black" onClick={() => selectDirectStream((activeHlsIndex + 1) % directHlsStreams.length)}>
+                Siguiente servidor
               </button>
+            )}
+            {trailerUrl && (
+              <a href={trailerUrl} target="_blank" rel="noopener noreferrer" className="px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 flex items-center gap-1.5 bg-white/10 text-white/80 hover:bg-white/20">
+                <Youtube className="w-3.5 h-3.5 text-red-400" />
+                Tráiler en YouTube
+              </a>
             )}
           </div>
 
