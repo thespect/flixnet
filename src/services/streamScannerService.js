@@ -23,7 +23,7 @@ const inFlightScans = new Map();
 
 function getScanKey(movie, season, episode) {
   const target = resolveMediaAlias(movie.id, movie.isTv, season, episode, movie.imdb_id);
-  return `cineflex_scan_v12_${movie.id}_${target.id}_${target.isTv ? `tv_${target.season}_${target.episode}` : 'movie'}`;
+  return `cineflex_scan_v13_${movie.id}_${target.id}_${target.isTv ? `tv_${target.season}_${target.episode}` : 'movie'}`;
 }
 
 function getFreshScan(key) {
@@ -173,7 +173,7 @@ export const StreamScannerService = {
     const tasks = HLS_PROVIDERS.map(async (provider) => {
       const t0 = performance.now();
       try {
-        const res = await fetchWithTimeout(`${VIDRACK_API}/${provider.endpoint}?${query}`, {}, 3200);
+        const res = await fetch(`${VIDRACK_API}/${provider.endpoint}?${query}`, { signal: AbortSignal.timeout(3200) });
         if (!res.ok) return [];
         const data = await res.json();
         const ping = Math.max(8, Math.round(performance.now() - t0));
@@ -405,7 +405,7 @@ export const StreamScannerService = {
       try {
         const response = await fetch(endpoint, {
           headers: { Accept: 'application/json' },
-          signal: AbortSignal.timeout(7500)
+          signal: AbortSignal.timeout(15000)
         });
         if (!response.ok || !response.headers.get('content-type')?.includes('json')) return null;
         const data = await response.json();
