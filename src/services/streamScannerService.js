@@ -23,7 +23,7 @@ const inFlightScans = new Map();
 
 function getScanKey(movie, season, episode) {
   const target = resolveMediaAlias(movie.id, movie.isTv, season, episode, movie.imdb_id);
-  return `cineflex_scan_v13_${movie.id}_${target.id}_${target.isTv ? `tv_${target.season}_${target.episode}` : 'movie'}`;
+  return `cineflex_scan_v14_${movie.id}_${target.id}_${target.isTv ? `tv_${target.season}_${target.episode}` : 'movie'}`;
 }
 
 function getFreshScan(key) {

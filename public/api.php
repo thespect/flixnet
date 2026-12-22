@@ -2,8 +2,6 @@
 // API Backend Ultra-Rápida de Extracción Directa HLS (.m3u8) 100% en Español Latino para Producción / XAMPP / cPanel
 error_reporting(0);
 @ini_set('display_errors', '0');
-@ini_set('zlib.output_compression', '0');
-ob_start();
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
 header('Access-Control-Allow-Headers: *');
@@ -43,7 +41,7 @@ if ($action === 'proxy') {
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
         curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 3);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 8);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 18);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
         curl_setopt($ch, CURLOPT_USERAGENT, $dropUa);
@@ -55,7 +53,7 @@ if ($action === 'proxy') {
         $ctx = stream_context_create([
             'http' => [
                 'method' => 'GET',
-                'timeout' => 8,
+                'timeout' => 18,
                 'header' => "User-Agent: {$dropUa}\r\nReferer: {$effectiveReferer}\r\n"
             ],
             'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]
@@ -121,7 +119,8 @@ if ($action === 'proxy') {
 
 // MODO 2: ESCANEO Y EXTRACCIÓN DIRECTA HLS (.m3u8) 100% EN ESPAÑOL LATINO
 header('Content-Type: application/json; charset=utf-8');
-header('Cache-Control: public, max-age=600');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
 
 $tmdbKey = '1cf50e6248dc270629e802686245c2c8';
 $tmdbId = isset($_GET['tmdbId']) ? trim($_GET['tmdbId']) : '';
@@ -157,7 +156,7 @@ if (isset($specialMediaMap[$tmdbId])) {
     $episode = $alias['episode'];
 }
 
-$cacheKey = 'cineflex_v13_' . md5("{$tmdbId}_" . ($isTv ? "tv_{$season}_{$episode}" : "movie"));
+$cacheKey = 'cineflex_v14_' . md5("{$tmdbId}_" . ($isTv ? "tv_{$season}_{$episode}" : "movie"));
 $cacheDir = __DIR__ . DIRECTORY_SEPARATOR . 'cache';
 if (!is_dir($cacheDir)) {
     @mkdir($cacheDir, 0777, true);
@@ -178,14 +177,14 @@ if (file_exists($cacheFile)) {
     }
 }
 
-function quickGet($url, $timeout = 1.5, $referer = '') {
+function quickGet($url, $timeout = 3.5, $referer = '') {
     global $dropUa;
     if (function_exists('curl_init')) {
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_URL, $url);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 1);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 3);
         curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
@@ -215,7 +214,7 @@ function quickGet($url, $timeout = 1.5, $referer = '') {
     return @file_get_contents($url, false, $ctx);
 }
 
-function quickPostJson($url, $payloadArr, $timeout = 1.5, $referer = '') {
+function quickPostJson($url, $payloadArr, $timeout = 3.5, $referer = '') {
     global $dropUa;
     $body = json_encode($payloadArr);
     if (function_exists('curl_init')) {
@@ -225,7 +224,7 @@ function quickPostJson($url, $payloadArr, $timeout = 1.5, $referer = '') {
         curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 1);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 3);
         curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
@@ -258,12 +257,16 @@ function quickPostJson($url, $payloadArr, $timeout = 1.5, $referer = '') {
     return @file_get_contents($url, false, $ctx);
 }
 
-function quickMultiGet($requests) {
+function quickMultiGet($requests, &$finalUrls = null) {
     global $dropUa;
+    if (!is_array($finalUrls)) {
+        $finalUrls = [];
+    }
     if (!function_exists('curl_multi_init')) {
         $results = [];
         foreach ($requests as $k => $req) {
-            $results[$k] = quickGet($req['url'], isset($req['timeout']) ? $req['timeout'] : 1.5, isset($req['referer']) ? $req['referer'] : '');
+            $results[$k] = quickGet($req['url'], isset($req['timeout']) ? $req['timeout'] : 3.5, isset($req['referer']) ? $req['referer'] : '');
+            $finalUrls[$k] = $req['url'];
         }
         return $results;
     }
@@ -274,8 +277,8 @@ function quickMultiGet($requests) {
         curl_setopt($ch, CURLOPT_URL, $req['url']);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 1);
-        curl_setopt($ch, CURLOPT_TIMEOUT, isset($req['timeout']) ? $req['timeout'] : 1.5);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 3);
+        curl_setopt($ch, CURLOPT_TIMEOUT, isset($req['timeout']) ? $req['timeout'] : 3.5);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
         curl_setopt($ch, CURLOPT_USERAGENT, $dropUa);
@@ -302,6 +305,8 @@ function quickMultiGet($requests) {
     foreach ($handles as $k => $ch) {
         $res = curl_multi_getcontent($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $effUrl = curl_getinfo($ch, CURLINFO_EFFECTIVE_URL);
+        $finalUrls[$k] = !empty($effUrl) ? $effUrl : $requests[$k]['url'];
         $results[$k] = ($res !== false && $code >= 200 && $code < 400) ? $res : null;
         curl_multi_remove_handle($mh, $ch);
        @curl_close($ch);
@@ -371,8 +376,8 @@ if (!empty($imdbId) && strpos($imdbId, 'tt') === 0) {
         : "https://playlatinsrc.co/custom/movie/{$imdbId}?lang=latino";
 
     $multiPages = quickMultiGet([
-        'playlatin' => ['url' => $plPageUrl, 'timeout' => 1.5, 'referer' => 'https://playlatinsrc.co/'],
-        'embed69' => ['url' => "https://embed69.org/f/{$embed69Path}", 'timeout' => 1.5, 'referer' => 'https://embed69.org/']
+        'playlatin' => ['url' => $plPageUrl, 'timeout' => 4.0, 'referer' => 'https://playlatinsrc.co/'],
+        'embed69' => ['url' => "https://embed69.org/f/{$embed69Path}", 'timeout' => 4.0, 'referer' => 'https://embed69.org/']
     ]);
 
     $plHtml = $multiPages['playlatin'];
@@ -380,6 +385,8 @@ if (!empty($imdbId) && strpos($imdbId, 'tt') === 0) {
 
     $dropUrlToExtract = '';
     $dropVersion = 'latino';
+    $supervideoUrlToExtract = '';
+    $supervideoVersion = 'latino';
     $vidhideUrlToExtract = '';
     $vidhideLangKey = 'latino';
     $vidhideLangRaw = 'LAT';
@@ -395,7 +402,7 @@ if (!empty($imdbId) && strpos($imdbId, 'tt') === 0) {
             'episode' => $isTv ? (string)$episode : null,
             'mode' => 'custom',
             'token' => $plToken
-        ], 1.5, $plPageUrl);
+        ], 4.0, $plPageUrl);
 
         if ($plJson) {
             $plData = @json_decode($plJson, true);
@@ -413,6 +420,12 @@ if (!empty($imdbId) && strpos($imdbId, 'tt') === 0) {
                         if (empty($dropUrlToExtract)) {
                             $dropUrlToExtract = $sUrl;
                             $dropVersion = $sVer;
+                        }
+                    } elseif (strpos($sName, 'supervideo') !== false || strpos($sUrl, 'superplayer') !== false) {
+                        $srvKey = 'supervideo';
+                        if (empty($supervideoUrlToExtract)) {
+                            $supervideoUrlToExtract = $sUrl;
+                            $supervideoVersion = $sVer;
                         }
                     } elseif (strpos($sName, 'dood') !== false) {
                         $srvKey = 'doodstream';
@@ -499,7 +512,7 @@ if (!empty($imdbId) && strpos($imdbId, 'tt') === 0) {
                             }
                             if (($srvName === 'streamwish' || strpos($embedUrl, 'hglink') !== false || strpos($embedUrl, 'wish') !== false) && empty($streamwishUrlToExtract)) {
                                 if (preg_match('/\/(?:e|f|v)\/([a-zA-Z0-9]+)/', $embedUrl, $mSw)) {
-                                    $streamwishUrlToExtract = 'https://flaswish.com/e/' . $mSw[1];
+                                    $streamwishUrlToExtract = 'https://cdnwish.com/e/' . $mSw[1];
                                 } else {
                                     $streamwishUrlToExtract = $embedUrl;
                                 }
@@ -521,82 +534,123 @@ if (!empty($imdbId) && strpos($imdbId, 'tt') === 0) {
         }
     }
 
-    // C. Extracción directa en paralelo de StreamWish (flaswish.com hls4) y VidHide (morencius.com) en Español Latino
+    // C. Extracción directa en paralelo de StreamWish (cdnwish -> espejo activo), DropLoad, SuperVideo y VidHide
     $multiExtracts = [];
     if (!empty($streamwishUrlToExtract)) {
-        $multiExtracts['streamwish'] = ['url' => $streamwishUrlToExtract, 'timeout' => 2.8, 'referer' => 'https://embed69.org/'];
+        $multiExtracts['streamwish'] = ['url' => $streamwishUrlToExtract, 'timeout' => 5.0, 'referer' => 'https://embed69.org/'];
+    }
+    if (!empty($dropUrlToExtract)) {
+        $multiExtracts['dropload'] = ['url' => $dropUrlToExtract, 'timeout' => 5.0, 'referer' => 'https://playlatinsrc.co/'];
+    }
+    if (!empty($supervideoUrlToExtract)) {
+        $multiExtracts['supervideo'] = ['url' => $supervideoUrlToExtract, 'timeout' => 5.0, 'referer' => 'https://playlatinsrc.co/'];
     }
     if (!empty($vidhideUrlToExtract)) {
-        $multiExtracts['vidhide'] = ['url' => $vidhideUrlToExtract, 'timeout' => 2.8, 'referer' => 'https://embed69.org/'];
+        $multiExtracts['vidhide'] = ['url' => $vidhideUrlToExtract, 'timeout' => 5.0, 'referer' => 'https://embed69.org/'];
     }
 
     if (!empty($multiExtracts)) {
-        $extracted = quickMultiGet($multiExtracts);
+        $extractFinalUrls = [];
+        $extracted = quickMultiGet($multiExtracts, $extractFinalUrls);
+
+        $dropLangKey = ($dropVersion === 'castellano') ? 'castellano' : 'latino';
+        $dropLangRaw = ($dropLangKey === 'castellano') ? 'ESP' : 'LAT';
+        $dropBadge = ($dropLangKey === 'castellano') ? 'Español Castellano' : 'Español Latino';
+
+        $svLangKey = ($supervideoVersion === 'castellano') ? 'castellano' : 'latino';
+        $svLangRaw = ($svLangKey === 'castellano') ? 'ESP' : 'LAT';
+        $svBadge = ($svLangKey === 'castellano') ? 'Español Castellano' : 'Español Latino';
 
         $candidatesToTest = [
             'streamwish' => [
                 'label' => 'StreamWish 4K',
-                'embedUrl' => !empty($streamwishUrlToExtract) ? $streamwishUrlToExtract : '',
+                'embedUrl' => !empty($extractFinalUrls['streamwish']) ? $extractFinalUrls['streamwish'] : (!empty($streamwishUrlToExtract) ? $streamwishUrlToExtract : ''),
                 'rawEmbed' => !empty($streamwishRawEmbedUrl) ? $streamwishRawEmbedUrl : '',
-                'referer' => 'https://flaswish.com/',
+                'referer' => '',
                 'langKey' => !empty($streamwishLangKey) ? $streamwishLangKey : 'latino',
                 'langRaw' => !empty($streamwishLangRaw) ? $streamwishLangRaw : 'LAT',
                 'badge' => !empty($streamwishBadge) ? $streamwishBadge : 'Cineflex CDN • Español Latino Oficial'
             ],
+            'dropload' => [
+                'label' => 'DropLoad 4K',
+                'embedUrl' => !empty($extractFinalUrls['dropload']) ? $extractFinalUrls['dropload'] : $dropUrlToExtract,
+                'rawEmbed' => $dropUrlToExtract,
+                'referer' => '',
+                'langKey' => $dropLangKey,
+                'langRaw' => $dropLangRaw,
+                'badge' => $dropBadge
+            ],
+            'supervideo' => [
+                'label' => 'SuperVideo 4K',
+                'embedUrl' => !empty($extractFinalUrls['supervideo']) ? $extractFinalUrls['supervideo'] : $supervideoUrlToExtract,
+                'rawEmbed' => $supervideoUrlToExtract,
+                'referer' => '',
+                'langKey' => $svLangKey,
+                'langRaw' => $svLangRaw,
+                'badge' => $svBadge
+            ],
             'vidhide' => [
                 'label' => 'VidHide 4K',
-                'embedUrl' => !empty($vidhideUrlToExtract) ? $vidhideUrlToExtract : '',
+                'embedUrl' => !empty($extractFinalUrls['vidhide']) ? $extractFinalUrls['vidhide'] : (!empty($vidhideUrlToExtract) ? $vidhideUrlToExtract : ''),
                 'rawEmbed' => !empty($vidhideUrlToExtract) ? $vidhideUrlToExtract : '',
-                'referer' => 'https://morencius.com/',
+                'referer' => '',
                 'langKey' => !empty($vidhideLangKey) ? $vidhideLangKey : 'latino',
                 'langRaw' => !empty($vidhideLangRaw) ? $vidhideLangRaw : 'LAT',
                 'badge' => !empty($vidhideBadge) ? $vidhideBadge : 'Cineflex CDN • Español Latino Oficial'
             ]
         ];
 
+        $seenM3u8 = [];
         foreach ($candidatesToTest as $cKey => $cMeta) {
             if (empty($extracted[$cKey])) continue;
             $unpacked = unpackPackerPhp($extracted[$cKey]);
             if (empty($unpacked)) continue;
 
             $parsedEmb = parse_url($cMeta['embedUrl']);
-            $embOrigin = (isset($parsedEmb['scheme']) ? $parsedEmb['scheme'] : 'https') . '://' . (isset($parsedEmb['host']) ? $parsedEmb['host'] : 'flaswish.com');
+            $embOrigin = (isset($parsedEmb['scheme']) ? $parsedEmb['scheme'] : 'https') . '://' . (isset($parsedEmb['host']) ? $parsedEmb['host'] : 'asnwish.com');
+            $effectiveRef = !empty($cMeta['referer']) ? $cMeta['referer'] : ($embOrigin . '/');
 
             $m3u8Candidates = [];
             if (preg_match('/"hls4"\s*:\s*"([^"]+\.m3u8[^"]*)"/', $unpacked, $m4)) {
                 $u4 = stripslashes($m4[1]);
                 $m3u8Candidates[] = (strpos($u4, 'http') === 0) ? $u4 : ($embOrigin . (strpos($u4, '/') === 0 ? '' : '/') . $u4);
             }
+            if (preg_match('/file\s*:\s*"([^"]+\.m3u8[^"]*)"/', $unpacked, $mf)) {
+                $uf = stripslashes($mf[1]);
+                $m3u8Candidates[] = (strpos($uf, 'http') === 0) ? $uf : ($embOrigin . (strpos($uf, '/') === 0 ? '' : '/') . $uf);
+            }
             if (preg_match('/(https?:\/\/[^\s"\']+\.m3u8[^\s"\']*)/', $unpacked, $mh)) {
                 $m3u8Candidates[] = stripslashes($mh[1]);
             }
 
             foreach ($m3u8Candidates as $candM3u8) {
+                if (isset($seenM3u8[$candM3u8])) continue;
                 $isAlivePhp = (strpos($candM3u8, '/stream/') !== false);
                 if (!$isAlivePhp) {
                     $chP = curl_init($candM3u8);
                     curl_setopt($chP, CURLOPT_RETURNTRANSFER, true);
-                    curl_setopt($chP, CURLOPT_TIMEOUT_MS, 1500);
+                    curl_setopt($chP, CURLOPT_TIMEOUT_MS, 2500);
                     curl_setopt($chP, CURLOPT_FOLLOWLOCATION, true);
                     curl_setopt($chP, CURLOPT_SSL_VERIFYPEER, false);
                     curl_setopt($chP, CURLOPT_USERAGENT, $dropUa);
-                    curl_setopt($chP, CURLOPT_REFERER, $cMeta['referer']);
+                    curl_setopt($chP, CURLOPT_REFERER, $effectiveRef);
                     $sampleBody = curl_exec($chP);
                     $httpCode = curl_getinfo($chP, CURLINFO_HTTP_CODE);
-                    curl_close($chP);
+                    @curl_close($chP);
                     $isAlivePhp = ($httpCode >= 200 && $httpCode < 400 && is_string($sampleBody) && strpos($sampleBody, '#EXTM3U') !== false);
                 }
 
                 if ($isAlivePhp) {
+                    $seenM3u8[$candM3u8] = true;
                     $isLat = ($cMeta['langKey'] === 'latino');
                     $b64U = rtrim(strtr(base64_encode($candM3u8), '+/', '-_'), '=');
-                    $b64R = rtrim(strtr(base64_encode($cMeta['referer']), '+/', '-_'), '=');
+                    $b64R = rtrim(strtr(base64_encode($effectiveRef), '+/', '-_'), '=');
                     $proxiedUrl = './api.php?action=proxy&b64=' . $b64U . '&ref64=' . $b64R;
                     $idxNum = count($latinoDirectStreams);
                     $latinoDirectStreams[] = [
                         'id' => "latino_hls_{$cMeta['langKey']}_{$idxNum}",
                         'name' => "{$cMeta['badge']} ({$cMeta['label']})",
-                        'providerId' => ($cKey === 'dropload') ? 'playlatin_es' : "embed69_{$cMeta['langKey']}",
+                        'providerId' => ($cKey === 'dropload' || $cKey === 'supervideo') ? 'playlatin_es' : "embed69_{$cMeta['langKey']}",
                         'url' => $proxiedUrl,
                         'rawUrl' => $candM3u8,
                         'embedUrl' => $cMeta['rawEmbed'],
@@ -701,5 +755,7 @@ if ($responsePayload === false) {
     $responsePayload = json_encode(['ok' => false, 'error' => 'JSON encode error', 'latinoDirectStreams' => []]);
 }
 
-@file_put_contents($cacheFile, $responsePayload);
+if (count($latinoDirectStreams) > 0) {
+    @file_put_contents($cacheFile, $responsePayload);
+}
 echo $responsePayload;

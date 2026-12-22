@@ -27,7 +27,7 @@ import {
   Sliders,
   Airplay
 } from 'lucide-react';
-import { formatPlaybackTime, StorageService, MovieAPI, KNOWN_IMDB_IDS, SPECIAL_MEDIA_ALIASES } from '../services/movieService';
+import { formatPlaybackTime, StorageService, MovieAPI, KNOWN_IMDB_IDS, SPECIAL_MEDIA_ALIASES, STREAM_PROVIDERS } from '../services/movieService';
 import { StreamScannerService } from '../services/streamScannerService';
 import { CastService } from '../services/castService';
 import { AdBlockerService } from '../services/adBlockerService';
@@ -144,6 +144,8 @@ export default function VideoPlayerModal({
   const [directHlsStreams, setDirectHlsStreams] = useState(initialCachedScan?.directHlsStreams || []);
   const [activeHlsIndex, setActiveHlsIndex] = useState(0);
   const [failedStreamUrl, setFailedStreamUrl] = useState('');
+  const [scannedImdbId, setScannedImdbId] = useState(initialCachedScan?.imdbId || null);
+  const [selectedFallbackId, setSelectedFallbackId] = useState(null);
   const [scanAttempt, setScanAttempt] = useState(0);
   const [playbackAttempt, setPlaybackAttempt] = useState(0);
   const [subtitlesList, setSubtitlesList] = useState(initialCachedScan?.subtitles || []);
@@ -189,6 +191,20 @@ export default function VideoPlayerModal({
     ? movie.customUrl
     : activeDirectStream?.url || '';
 
+  const activeImdbForEmbed = scannedImdbId || effectiveImdbId || KNOWN_IMDB_IDS[movie?.id] || null;
+  const fallbackEmbedServers = React.useMemo(() => {
+    if (!movie?.id) return [];
+    return STREAM_PROVIDERS
+      .filter((p) => p.id !== 'native_hls_4k' && p.id !== 'auto_smart_latino')
+      .map((p) => {
+        const url = typeof p.getUrl === 'function'
+          ? p.getUrl(movie.id, movie.isTv, currentSeason, currentEpisode, activeImdbForEmbed)
+          : '';
+        return url ? { ...p, embedUrl: url } : null;
+      })
+      .filter(Boolean);
+  }, [movie?.id, movie?.isTv, currentSeason, currentEpisode, activeImdbForEmbed]);
+
   const isHlsStream = Boolean(
     resolvedNativeUrl &&
     (resolvedNativeUrl.includes('.m3u8') ||
@@ -199,9 +215,14 @@ export default function VideoPlayerModal({
       activeDirectStream?.type === 'hls')
   );
 
-  const hasMediaUrl = Boolean(resolvedNativeUrl);
+  const hasMediaUrl = Boolean(resolvedNativeUrl) && !selectedFallbackId;
   const isNativeServer = hasMediaUrl && failedStreamUrl !== resolvedNativeUrl;
-  const serverName = activeDirectStream?.name || (movie?.customUrl ? 'Enlace directo' : 'Reproducción directa');
+  const activeFallbackServer = (!isNativeServer && !isScanningLinks && fallbackEmbedServers.length > 0)
+    ? (fallbackEmbedServers.find((s) => s.id === selectedFallbackId) || fallbackEmbedServers[0])
+    : null;
+  const serverName = activeFallbackServer
+    ? activeFallbackServer.name
+    : (activeDirectStream?.name || (movie?.customUrl ? 'Enlace directo' : 'Reproducción directa'));
 
   // BLOQUEO ESTRICTO DEL SCROLL DE LA PÁGINA DE FONDO (iOS Safari, Android Chrome y Desktop)
   useEffect(() => {
@@ -293,6 +314,8 @@ export default function VideoPlayerModal({
     const cached = StreamScannerService.getCachedScan(movie, currentSeason, currentEpisode);
     failedServersRef.current.clear();
     setFailedStreamUrl('');
+    setSelectedFallbackId(null);
+    setScannedImdbId(cached?.imdbId || null);
     setDirectHlsStreams(cached?.directHlsStreams || []);
     setActiveHlsIndex(0);
     setIsScanningLinks(!movie.customUrl && !cached);
@@ -315,6 +338,7 @@ export default function VideoPlayerModal({
         .then((report) => {
           if (cancelled) return;
           const streams = report?.directHlsStreams || [];
+          if (report?.imdbId) setScannedImdbId(report.imdbId);
           setDirectHlsStreams(streams);
           setSelectedAudioMode(getAudioMode(streams[0]));
           if (!cached) setIsLoading(streams.length > 0);
@@ -496,6 +520,13 @@ export default function VideoPlayerModal({
 
     const HlsClass = typeof window !== 'undefined' ? window.Hls : null;
     let recoveredMediaError = false;
+    const startupTimer = window.setTimeout(() => {
+      if (videoRef.current === video && video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+        handleStreamFailure(resolvedNativeUrl);
+      }
+    }, 35000);
+    const markReady = () => window.clearTimeout(startupTimer);
+    video.addEventListener('loadeddata', markReady, { once: true });
 
     if (isHlsStream && HlsClass && HlsClass.isSupported()) {
       const hls = new HlsClass({
@@ -508,7 +539,7 @@ export default function VideoPlayerModal({
         manifestLoadingTimeOut: 6000,
         manifestLoadingMaxRetry: 1,
         levelLoadingTimeOut: 6000,
-        fragLoadingTimeOut: 9000
+        fragLoadingTimeOut: 30000
       });
 
       hlsRef.current = hls;
@@ -577,6 +608,8 @@ export default function VideoPlayerModal({
     }
 
     return () => {
+      markReady();
+      video.removeEventListener('loadeddata', markReady);
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
@@ -1831,11 +1864,24 @@ export default function VideoPlayerModal({
               </div>
             </motion.div>
           </div>
+        ) : activeFallbackServer ? (
+          <div className="relative w-full h-full flex items-center justify-center bg-black z-10">
+            <iframe
+              key={`embed_${activeFallbackServer.id}_${movie?.id}_s${currentSeason}_e${currentEpisode}`}
+              src={activeFallbackServer.embedUrl}
+              title={activeFallbackServer.name}
+              className="w-full h-full border-0 bg-black"
+              allowFullScreen
+              allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+              referrerPolicy="no-referrer-when-downgrade"
+              onLoad={() => setIsLoading(false)}
+            />
+          </div>
         ) : (
           !isScanningLinks && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-6 text-center" role="status">
               <p className="text-sm font-semibold text-white">
-                {failedStreamUrl ? 'El servidor directo no pudo reproducir el video.' : 'No encontramos servidores directos para este título.'}
+                {failedStreamUrl ? 'El servidor directo no pudo reproducir el video.' : 'No encontramos servidores disponibles para este título.'}
               </p>
               <button onClick={handleReload} className="rounded-full bg-netflix-red px-4 py-2 text-sm font-semibold text-white">
                 Reintentar
@@ -1854,19 +1900,74 @@ export default function VideoPlayerModal({
       >
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2">
 
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 w-full sm:flex-1 min-w-0" aria-label="Servidores directos">
-            {directHlsStreams.length > 0 && (
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 w-full sm:flex-1 min-w-0" aria-label="Servidores disponibles">
+            {(directHlsStreams.length > 0 || fallbackEmbedServers.length > 0) && (
               <label className="flex min-w-0 items-center gap-3 text-xs font-semibold">
                 Servidor
-                <select className="min-h-11 min-w-0 max-w-[50vw] rounded-lg border border-white/20 bg-zinc-900 px-2 text-white" value={activeHlsIndex} onChange={(event) => selectDirectStream(Number(event.target.value))}>
-                  {directHlsStreams.map((stream, index) => (
-                    <option key={stream.url} value={index}>{index + 1}. {stream.name}</option>
-                  ))}
+                <select
+                  className="min-h-11 min-w-0 max-w-[50vw] rounded-lg border border-white/20 bg-zinc-900 px-2 text-white"
+                  value={activeFallbackServer ? `embed:${activeFallbackServer.id}` : `native:${activeHlsIndex}`}
+                  onChange={(event) => {
+                    const val = event.target.value;
+                    if (val.startsWith('native:')) {
+                      setSelectedFallbackId(null);
+                      selectDirectStream(Number(val.replace('native:', '')));
+                    } else if (val.startsWith('embed:')) {
+                      setSelectedFallbackId(val.replace('embed:', ''));
+                      setIsLoading(true);
+                    }
+                  }}
+                >
+                  {directHlsStreams.length > 0 && (
+                    <optgroup label="Directos 4K (Sin Anuncios)">
+                      {directHlsStreams.map((stream, index) => (
+                        <option key={stream.url} value={`native:${index}`}>
+                          ⚡ {index + 1}. {stream.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {fallbackEmbedServers.length > 0 && (
+                    <optgroup label="Servidores Multi-Idioma">
+                      {fallbackEmbedServers.map((srv, index) => (
+                        <option key={srv.id} value={`embed:${srv.id}`}>
+                          🌐 {index + 1}. {srv.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
               </label>
             )}
-            {directHlsStreams.length > 1 && (
-              <button className="min-h-11 shrink-0 rounded-lg bg-white px-3 text-xs font-bold text-black" onClick={() => selectDirectStream((activeHlsIndex + 1) % directHlsStreams.length)}>
+            {(directHlsStreams.length + fallbackEmbedServers.length) > 1 && (
+              <button
+                className="min-h-11 shrink-0 rounded-lg bg-white px-3 text-xs font-bold text-black"
+                onClick={() => {
+                  if (!activeFallbackServer && directHlsStreams.length > 0) {
+                    if (activeHlsIndex + 1 < directHlsStreams.length) {
+                      selectDirectStream(activeHlsIndex + 1);
+                    } else if (fallbackEmbedServers.length > 0) {
+                      setSelectedFallbackId(fallbackEmbedServers[0].id);
+                      setIsLoading(true);
+                    } else {
+                      selectDirectStream(0);
+                    }
+                  } else if (fallbackEmbedServers.length > 0) {
+                    const curIdx = fallbackEmbedServers.findIndex((s) => s.id === activeFallbackServer?.id);
+                    const nextIdx = curIdx + 1;
+                    if (nextIdx < fallbackEmbedServers.length) {
+                      setSelectedFallbackId(fallbackEmbedServers[nextIdx].id);
+                      setIsLoading(true);
+                    } else if (directHlsStreams.length > 0) {
+                      setSelectedFallbackId(null);
+                      selectDirectStream(0);
+                    } else {
+                      setSelectedFallbackId(fallbackEmbedServers[0].id);
+                      setIsLoading(true);
+                    }
+                  }
+                }}
+              >
                 Siguiente servidor
               </button>
             )}

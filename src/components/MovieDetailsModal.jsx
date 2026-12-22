@@ -248,7 +248,7 @@ export default function MovieDetailsModal({
                 ? 'Buscando servidores directos…'
                 : streamCheck.count > 0
                   ? `${streamCheck.count} ${streamCheck.count === 1 ? 'servidor directo encontrado' : 'servidores directos encontrados'}`
-                  : 'Sin servidores directos disponibles'}
+                  : 'Servidores multi-idioma disponibles'}
             </p>
 
             {/* SECCIÓN DE TEMPORADAS Y EPISODIOS (SOLO PARA SERIES) */}
