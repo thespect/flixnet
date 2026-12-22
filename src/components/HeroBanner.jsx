@@ -88,16 +88,26 @@ export default function HeroBanner({
             <h1 className="cover-title text-balance text-4xl font-bold leading-[0.95] tracking-tight text-white sm:text-6xl lg:text-7xl">
               {movie.title}
             </h1>
-            <div className="flex flex-wrap items-center gap-2 text-sm text-white/80">
+            <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-white/85">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.12] backdrop-blur-xl ring-1 ring-white/20 text-[11px] font-bold tracking-wide text-white">
+                4K DOLBY VISION
+              </span>
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 ring-1 ring-emerald-400/35 text-[11px] font-bold text-emerald-300">
+                ESPAÑOL LATINO
+              </span>
               {movie.vote_average > 0 && (
-                <span className="inline-flex items-center gap-1 font-semibold text-white">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-xl ring-1 ring-white/15 font-bold text-white tabular-nums">
                   <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
                   {Number(movie.vote_average).toFixed(1)}
                 </span>
               )}
-              {(movie.release_date || movie.first_air_date)?.slice(0, 4)}
+              {(movie.release_date || movie.first_air_date)?.slice(0, 4) && (
+                <span className="px-2 py-0.5 rounded-md bg-white/[0.08] text-white/85 font-semibold text-xs tabular-nums">
+                  {(movie.release_date || movie.first_air_date)?.slice(0, 4)}
+                </span>
+              )}
               {movie.genres?.slice(0, 2).map((genre, idx) => (
-                <span key={idx} className="hidden sm:inline text-white/65">
+                <span key={idx} className="hidden sm:inline text-white/70 font-medium">
                   · {genre}
                 </span>
               ))}
@@ -113,9 +123,10 @@ export default function HeroBanner({
               
               {/* Botón Principal Reproducir con Brillo Dinámico Shimmer */}
               <motion.button 
+                whileHover={{ scale: 1.03 }}
                 whileTap={{ scale: 0.97 }}
                 onClick={() => onPlay(movie, 1, 1)}
-                className="bg-white hover:bg-white/85 flex items-center justify-center gap-2 px-6 sm:px-8 h-11 sm:h-12 rounded-full text-black font-semibold text-sm sm:text-[15px] transition-colors cursor-pointer"
+                className="bg-white hover:bg-white/90 flex items-center justify-center gap-2.5 px-6 sm:px-8 h-11 sm:h-12 rounded-full text-black font-bold text-sm sm:text-[15px] shadow-[0_12px_36px_rgba(255,255,255,0.28)] transition-all cursor-pointer"
               >
                 <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-black shrink-0" />
                 <span>Reproducir</span>
@@ -222,7 +233,7 @@ export default function HeroBanner({
                           key={`progress_${movie.id}`}
                           initial={{ width: '0%' }}
                           animate={{ width: '100%' }}
-                          transition={{ duration: 9.5, ease: 'linear' }}
+                          transition={{ duration: 18, ease: 'linear' }}
                           className="h-full bg-white"
                         />
                       </div>
