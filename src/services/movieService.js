@@ -471,6 +471,195 @@ export const STREAM_PROVIDERS = [
         ? `https://www.2embed.cc/embedtv/${res.id}&s=${res.season}&e=${res.episode}`
         : `https://www.2embed.cc/embed/${res.id}`;
     }
+  },
+  {
+    id: 'vidlink_pro',
+    name: 'VidLink Pro 4K',
+    subtitle: 'Servidor Rápido 4K/1080p • Multi-Audio y Subtítulos',
+    badge: 'VIDLINK 4K',
+    tag: 'VidLink',
+    quality: '4K / 1080p Digital',
+    ping: '4ms',
+    isNative: false,
+    prefersNativeHls: false,
+    isDirectHls: false,
+    sandboxSafe: true,
+    language: 'Multi-Audio / Subtítulos Español',
+    description: 'Servidor principal de ultra velocidad con selector de audio y subtítulos.',
+    getUrl: (id, isTv = false, season = 1, episode = 1, imdbId = null) => {
+      const res = resolveMediaAlias(id, isTv, season, episode, imdbId);
+      return res.isTv
+        ? `https://vidlink.pro/tv/${res.id}/${res.season}/${res.episode}?autoplay=true`
+        : `https://vidlink.pro/movie/${res.id}`;
+    }
+  },
+  {
+    id: 'vidup_to',
+    name: 'Vidup 4K',
+    subtitle: 'Auto-Next y Calidad Digital 4K / 1080p',
+    badge: 'VIDUP',
+    tag: 'Vidup 4K',
+    quality: '4K / 1080p Digital',
+    ping: '5ms',
+    isNative: false,
+    prefersNativeHls: false,
+    isDirectHls: false,
+    sandboxSafe: true,
+    language: 'Multi-Audio / Subtítulos Español',
+    description: 'Reproducción rápida con cambio automático al siguiente episodio.',
+    getUrl: (id, isTv = false, season = 1, episode = 1, imdbId = null) => {
+      const res = resolveMediaAlias(id, isTv, season, episode, imdbId);
+      return res.isTv
+        ? `https://vidup.to/tv/${res.id}/${res.season}/${res.episode}?autoPlay=true&nextButton=true&autoNext=true`
+        : `https://vidup.to/movie/${res.id}`;
+    }
+  },
+  {
+    id: 'vidfast_vc',
+    name: 'VidFast VIP',
+    subtitle: 'Streaming Rápido sin Cortes • 1080p / 4K',
+    badge: 'VIDFAST',
+    tag: 'VidFast',
+    quality: '4K / 1080p Digital',
+    ping: '5ms',
+    isNative: false,
+    prefersNativeHls: false,
+    isDirectHls: false,
+    sandboxSafe: true,
+    language: 'Multi-Audio / Subtítulos Español',
+    description: 'Servidor optimizado de carga rápida para películas y series.',
+    getUrl: (id, isTv = false, season = 1, episode = 1, imdbId = null) => {
+      const res = resolveMediaAlias(id, isTv, season, episode, imdbId);
+      return res.isTv
+        ? `https://vidfast.vc/tv/${res.id}/${res.season}/${res.episode}?autoPlay=true&nextButton=true&autoNext=true`
+        : `https://vidfast.vc/movie/${res.id}`;
+    }
+  },
+  {
+    id: 'cinemaos_tech',
+    name: 'CinemaOS 4K',
+    subtitle: 'Múltiples Fuentes Integradas • Español y Subtítulos',
+    badge: 'CINEMAOS',
+    tag: 'CinemaOS',
+    quality: '4K / 1080p Digital',
+    ping: '6ms',
+    isNative: false,
+    prefersNativeHls: false,
+    isDirectHls: false,
+    sandboxSafe: true,
+    language: 'Multi-Audio / Subtítulos Español',
+    description: 'Reproductor multi-fuente de alta compatibilidad.',
+    getUrl: (id, isTv = false, season = 1, episode = 1, imdbId = null) => {
+      const res = resolveMediaAlias(id, isTv, season, episode, imdbId);
+      return res.isTv
+        ? `https://cinemaos.tech/player/${res.id}/${res.season}/${res.episode}`
+        : `https://cinemaos.tech/player/${res.id}`;
+    }
+  },
+  {
+    id: 'vidnest_pro',
+    name: 'VidNest Pro',
+    subtitle: 'Respuesta Ultrarrápida • Full HD 1080p',
+    badge: 'VIDNEST',
+    tag: 'VidNest',
+    quality: '1080p Full HD',
+    ping: '3ms',
+    isNative: false,
+    prefersNativeHls: false,
+    isDirectHls: false,
+    sandboxSafe: true,
+    language: 'Multi-Audio / Subtítulos Español',
+    description: 'Nodo de baja latencia ideal para estrenos recientes.',
+    getUrl: (id, isTv = false, season = 1, episode = 1, imdbId = null) => {
+      const res = resolveMediaAlias(id, isTv, season, episode, imdbId);
+      return res.isTv
+        ? `https://vidnest.pro/tv/${res.id}/${res.season}/${res.episode}?autoplay=1`
+        : `https://vidnest.pro/movie/${res.id}`;
+    }
+  },
+  {
+    id: 'vidcore_org',
+    name: 'VidCore HD',
+    subtitle: 'Servidor Estable • 1080p Digital',
+    badge: 'VIDCORE',
+    tag: 'VidCore',
+    quality: '1080p Full HD',
+    ping: '6ms',
+    isNative: false,
+    prefersNativeHls: false,
+    isDirectHls: false,
+    sandboxSafe: true,
+    language: 'Multi-Audio / Subtítulos',
+    description: 'Respaldo estable para películas y series.',
+    getUrl: (id, isTv = false, season = 1, episode = 1, imdbId = null) => {
+      const res = resolveMediaAlias(id, isTv, season, episode, imdbId);
+      return res.isTv
+        ? `https://vidcore.org/embed/tv/${res.id}/${res.season}/${res.episode}`
+        : `https://vidcore.org/embed/movie/${res.id}`;
+    }
+  },
+  {
+    id: 'vidsrc_sh',
+    name: 'VidSrc.sh HD',
+    subtitle: 'Nodo Rápido TMDB • 1080p Digital',
+    badge: 'VIDSRC SH',
+    tag: 'VidSrc.sh',
+    quality: '1080p Full HD',
+    ping: '4ms',
+    isNative: false,
+    prefersNativeHls: false,
+    isDirectHls: false,
+    sandboxSafe: true,
+    language: 'Multi-Audio / Subtítulos',
+    description: 'Respaldo directo por TMDB ID.',
+    getUrl: (id, isTv = false, season = 1, episode = 1, imdbId = null) => {
+      const res = resolveMediaAlias(id, isTv, season, episode, imdbId);
+      return res.isTv
+        ? `https://vidsrc.sh/embed/tv?tmdb=${res.id}&season=${res.season}&episode=${res.episode}&autoplay=1`
+        : `https://vidsrc.sh/embed/movie?tmdb=${res.id}&autoplay=1`;
+    }
+  },
+  {
+    id: 'multiembed_mov',
+    name: 'MultiEmbed VIP',
+    subtitle: 'Respaldo Clásico Multi-Servidor • Full HD',
+    badge: 'MULTIEMBED',
+    tag: 'MultiEmbed',
+    quality: '1080p Full HD',
+    ping: '7ms',
+    isNative: false,
+    prefersNativeHls: false,
+    isDirectHls: false,
+    sandboxSafe: true,
+    language: 'Multi-Audio / Subtítulos',
+    description: 'Agregador clásico con múltiples mirrors activos.',
+    getUrl: (id, isTv = false, season = 1, episode = 1, imdbId = null) => {
+      const res = resolveMediaAlias(id, isTv, season, episode, imdbId);
+      return res.isTv
+        ? `https://multiembed.mov/?video_id=${res.id}&tmdb=1&s=${res.season}&e=${res.episode}`
+        : `https://multiembed.mov/?video_id=${res.id}&tmdb=1`;
+    }
+  },
+  {
+    id: 'helium_111',
+    name: 'Helium Multi-Lang',
+    subtitle: 'Múltiples Idiomas y Subtítulos • 1080p',
+    badge: 'HELIUM',
+    tag: 'Helium',
+    quality: '1080p Full HD',
+    ping: '6ms',
+    isNative: false,
+    prefersNativeHls: false,
+    isDirectHls: false,
+    sandboxSafe: true,
+    language: 'Multi-Audio / Subtítulos',
+    description: 'Servidor multi-idioma de respaldo global.',
+    getUrl: (id, isTv = false, season = 1, episode = 1, imdbId = null) => {
+      const res = resolveMediaAlias(id, isTv, season, episode, imdbId);
+      return res.isTv
+        ? `https://111movies.net/tv/${res.id}/${res.season}/${res.episode}`
+        : `https://111movies.net/movie/${res.id}`;
+    }
   }
 ];
 

@@ -1900,48 +1900,10 @@ export default function VideoPlayerModal({
       >
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2">
 
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 w-full sm:flex-1 min-w-0" aria-label="Servidores disponibles">
-            {(directHlsStreams.length > 0 || fallbackEmbedServers.length > 0) && (
-              <label className="flex min-w-0 items-center gap-3 text-xs font-semibold">
-                Servidor
-                <select
-                  className="min-h-11 min-w-0 max-w-[50vw] rounded-lg border border-white/20 bg-zinc-900 px-2 text-white"
-                  value={activeFallbackServer ? `embed:${activeFallbackServer.id}` : `native:${activeHlsIndex}`}
-                  onChange={(event) => {
-                    const val = event.target.value;
-                    if (val.startsWith('native:')) {
-                      setSelectedFallbackId(null);
-                      selectDirectStream(Number(val.replace('native:', '')));
-                    } else if (val.startsWith('embed:')) {
-                      setSelectedFallbackId(val.replace('embed:', ''));
-                      setIsLoading(true);
-                    }
-                  }}
-                >
-                  {directHlsStreams.length > 0 && (
-                    <optgroup label="Directos 4K (Sin Anuncios)">
-                      {directHlsStreams.map((stream, index) => (
-                        <option key={stream.url} value={`native:${index}`}>
-                          ⚡ {index + 1}. {stream.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  {fallbackEmbedServers.length > 0 && (
-                    <optgroup label="Servidores Multi-Idioma">
-                      {fallbackEmbedServers.map((srv, index) => (
-                        <option key={srv.id} value={`embed:${srv.id}`}>
-                          🌐 {index + 1}. {srv.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                </select>
-              </label>
-            )}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 w-full sm:flex-1 min-w-0" aria-label="Servidores disponibles">
             {(directHlsStreams.length + fallbackEmbedServers.length) > 1 && (
               <button
-                className="min-h-11 shrink-0 rounded-lg bg-white px-3 text-xs font-bold text-black"
+                className="px-3 py-1.5 rounded-full bg-netflix-red hover:bg-red-600 text-white text-xs font-bold shrink-0 flex items-center gap-1.5 shadow-lg shadow-red-900/30 active:scale-95 transition-all cursor-pointer"
                 onClick={() => {
                   if (!activeFallbackServer && directHlsStreams.length > 0) {
                     if (activeHlsIndex + 1 < directHlsStreams.length) {
@@ -1968,9 +1930,50 @@ export default function VideoPlayerModal({
                   }
                 }}
               >
-                Siguiente servidor
+                <RotateCw className="w-3.5 h-3.5" />
+                <span>Cambiar Servidor</span>
               </button>
             )}
+            {directHlsStreams.map((stream, index) => {
+              const isSelected = !activeFallbackServer && activeHlsIndex === index;
+              return (
+                <button
+                  key={stream.url || index}
+                  onClick={() => {
+                    setSelectedFallbackId(null);
+                    selectDirectStream(index);
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 ${
+                    isSelected
+                      ? 'bg-white text-black font-bold shadow-[0_0_20px_rgba(255,255,255,0.28)]'
+                      : 'bg-emerald-500/15 text-emerald-200 border border-emerald-400/25 hover:bg-emerald-500/25'
+                  }`}
+                >
+                  <Zap className={`w-3 h-3 ${isSelected ? 'text-emerald-600' : 'text-emerald-400'}`} />
+                  <span>{stream.name}</span>
+                </button>
+              );
+            })}
+            {fallbackEmbedServers.map((srv) => {
+              const isSelected = activeFallbackServer?.id === srv.id;
+              return (
+                <button
+                  key={srv.id}
+                  onClick={() => {
+                    setSelectedFallbackId(srv.id);
+                    setIsLoading(true);
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 ${
+                    isSelected
+                      ? 'bg-white text-black font-bold shadow-[0_0_20px_rgba(255,255,255,0.28)]'
+                      : 'bg-white/[0.08] text-white/80 border border-white/10 hover:bg-white/[0.16] hover:text-white'
+                  }`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-emerald-500' : 'bg-white/40'}`} />
+                  <span>{srv.name}</span>
+                </button>
+              );
+            })}
             {trailerUrl && (
               <a href={trailerUrl} target="_blank" rel="noopener noreferrer" className="px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 flex items-center gap-1.5 bg-white/10 text-white/80 hover:bg-white/20">
                 <Youtube className="w-3.5 h-3.5 text-red-400" />
