@@ -182,6 +182,45 @@ if ($action === 'music_search') {
     exit;
 }
 
+// MODO 1D: EXTRACCIÓN MP3 COMPLETA (CUANDO yt-dlp ESTÁ DISPONIBLE EN EL SERVIDOR)
+if ($action === 'music_full_mp3') {
+    $q = isset($_GET['q']) ? trim($_GET['q']) : '';
+    $filename = isset($_GET['filename']) ? preg_replace('/[^a-zA-Z0-9._\-\s()]/', '', $_GET['filename']) : 'cancion.mp3';
+    if (empty($filename)) $filename = 'cancion.mp3';
+
+    $ytDlp = function_exists('shell_exec') ? trim((string)@shell_exec('command -v yt-dlp 2>/dev/null')) : '';
+    if (empty($q) || empty($ytDlp)) {
+        http_response_code(404);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => false, 'fallback' => true]);
+        exit;
+    }
+
+    $mp3Dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'cineflex_mp3';
+    if (!is_dir($mp3Dir)) @mkdir($mp3Dir, 0777, true);
+    $hash = md5(strtolower($q));
+    $mp3File = $mp3Dir . DIRECTORY_SEPARATOR . $hash . '.mp3';
+
+    if (!file_exists($mp3File) || filesize($mp3File) < 50000) {
+        $outTemplate = $mp3Dir . DIRECTORY_SEPARATOR . $hash . '.%(ext)s';
+        $cmd = escapeshellcmd($ytDlp) . ' -f bestaudio -x --audio-format mp3 --audio-quality 192K --no-playlist --no-warnings -o ' . escapeshellarg($outTemplate) . ' ' . escapeshellarg('ytsearch1:' . $q . ' audio') . ' 2>/dev/null';
+        @shell_exec($cmd);
+    }
+
+    if (!file_exists($mp3File)) {
+        http_response_code(404);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => false, 'fallback' => true]);
+        exit;
+    }
+
+    header('Content-Type: audio/mpeg');
+    header('Content-Disposition: attachment; filename="' . $filename . '"');
+    header('Content-Length: ' . filesize($mp3File));
+    readfile($mp3File);
+    exit;
+}
+
 // MODO 2: ESCANEO Y EXTRACCIÓN DIRECTA HLS (.m3u8) 100% EN ESPAÑOL LATINO
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');

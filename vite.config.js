@@ -2,6 +2,9 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import crypto from 'node:crypto'
 import os from 'node:os'
+import fs from 'node:fs'
+import path from 'node:path'
+import { execFile } from 'node:child_process'
 
 const TMDB_KEY = '1cf50e6248dc270629e802686245c2c8';
 const DROP_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
@@ -639,17 +642,79 @@ function cineflexStreamScannerPlugin() {
     }
   };
 
+  const handleMusicFullMp3Request = async (req, res) => {
+    try {
+      const reqUrl = new URL(req.url, 'http://localhost');
+      const q = (reqUrl.searchParams.get('q') || '').trim();
+      const filename = (reqUrl.searchParams.get('filename') || 'cancion.mp3')
+        .replace(/[^a-zA-Z0-9._\-\s()]/g, '')
+        .trim() || 'cancion.mp3';
+      const mode = reqUrl.searchParams.get('mode') || 'download';
+
+      if (!q) {
+        res.statusCode = 400;
+        res.end('Missing query');
+        return;
+      }
+
+      const cacheDir = path.join(os.tmpdir(), 'cineflex_mp3');
+      if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir, { recursive: true });
+      const hash = crypto.createHash('md5').update(q.toLowerCase()).digest('hex');
+      const mp3Path = path.join(cacheDir, `${hash}.mp3`);
+
+      if (!fs.existsSync(mp3Path) || fs.statSync(mp3Path).size < 50000) {
+        const outTemplate = path.join(cacheDir, `${hash}.%(ext)s`);
+        await new Promise((resolve, reject) => {
+          execFile(
+            'yt-dlp',
+            [
+              '-f', 'bestaudio',
+              '-x',
+              '--audio-format', 'mp3',
+              '--audio-quality', '192K',
+              '--no-playlist',
+              '--no-warnings',
+              '-o', outTemplate,
+              `ytsearch1:${q} audio`
+            ],
+            { timeout: 60000 },
+            (err) => (err ? reject(err) : resolve())
+          );
+        });
+      }
+
+      if (!fs.existsSync(mp3Path)) {
+        res.statusCode = 404;
+        res.end('Not found');
+        return;
+      }
+
+      const stat = fs.statSync(mp3Path);
+      res.setHeader('Content-Type', 'audio/mpeg');
+      res.setHeader('Content-Length', stat.size);
+      if (mode === 'download') {
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      }
+      fs.createReadStream(mp3Path).pipe(res);
+    } catch {
+      res.statusCode = 404;
+      res.end('MP3 extraction unavailable');
+    }
+  };
+
   return {
     name: 'cineflex-stream-scanner',
     configureServer(server) {
       server.middlewares.use('/api/hls-proxy', handleHlsProxyRequest);
       server.middlewares.use('/api/scan-streams', handleScanRequest);
       server.middlewares.use('/api/music-search', handleMusicSearchRequest);
+      server.middlewares.use('/api/music-full-mp3', handleMusicFullMp3Request);
     },
     configurePreviewServer(server) {
       server.middlewares.use('/api/hls-proxy', handleHlsProxyRequest);
       server.middlewares.use('/api/scan-streams', handleScanRequest);
       server.middlewares.use('/api/music-search', handleMusicSearchRequest);
+      server.middlewares.use('/api/music-full-mp3', handleMusicFullMp3Request);
     }
   };
 }

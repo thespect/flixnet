@@ -84,6 +84,34 @@ export const MusicService = {
   async downloadTrack(track) {
     if (!track?.audioUrl) return false;
     const filename = `${sanitizeFilename(track.artist)} - ${sanitizeFilename(track.title)}.mp3`;
+    const fullQuery = `${track.artist} ${track.title}`.trim();
+
+    // 1. Si no es pista completa (ej. Deezer), intenta extraer MP3 completo vía yt-dlp (local/servidor)
+    if (!track.isFullTrack) {
+      const fullEndpoint = import.meta.env?.DEV
+        ? `/api/music-full-mp3?q=${encodeURIComponent(fullQuery)}&filename=${encodeURIComponent(filename)}&mode=download`
+        : `./api.php?action=music_full_mp3&q=${encodeURIComponent(fullQuery)}&filename=${encodeURIComponent(filename)}`;
+      try {
+        const fullRes = await fetch(fullEndpoint, { signal: AbortSignal.timeout(45000) });
+        const ct = fullRes.headers.get('content-type') || '';
+        if (fullRes.ok && ct.includes('audio')) {
+          const blob = await fullRes.blob();
+          if (blob.size > 100000) {
+            const blobUrl = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = blobUrl;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
+            return true;
+          }
+        }
+      } catch {
+        // Continúa al respaldo directo si no hay extractor completo disponible
+      }
+    }
 
     try {
       const res = await fetch(track.audioUrl, { signal: AbortSignal.timeout(25000) });
