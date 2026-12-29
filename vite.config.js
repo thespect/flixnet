@@ -125,13 +125,13 @@ async function extractEmbed69LatinoStreams(imdbId, isTv = false, season = 1, epi
         }
       }
 
-      // Extraer master.m3u8 directo en PARALELO desde StreamWish (flaswish.com) y VidHide (morencius.com) sin iframes ni anuncios
+      // Extraer master.m3u8 directo en PARALELO desde StreamWish (cdnwish -> espejo activo) y VidHide sin iframes ni anuncios
       const candidateEmbeds = [];
       const sw = decryptedEmbeds.find((e) => e.servername === 'streamwish' || e.url.includes('hglink') || e.url.includes('wish'));
       if (sw) {
         const swCode = (sw.url.match(/\/(?:e|f|v)\/([a-zA-Z0-9]+)/) || [])[1];
-        const swResolvedUrl = swCode ? `https://flaswish.com/e/${swCode}` : sw.url;
-        candidateEmbeds.push({ label: 'StreamWish 4K', url: swResolvedUrl, rawEmbedUrl: sw.url, referer: 'https://flaswish.com/' });
+        const swResolvedUrl = swCode ? `https://cdnwish.com/e/${swCode}` : sw.url;
+        candidateEmbeds.push({ label: 'StreamWish 4K', url: swResolvedUrl, rawEmbedUrl: sw.url, referer: '' });
       }
       const vidhide = decryptedEmbeds.find((e) => e.servername === 'vidhide' || e.url.includes('morencius'));
       if (vidhide) {
@@ -147,9 +147,11 @@ async function extractEmbed69LatinoStreams(imdbId, isTv = false, season = 1, epi
               'User-Agent': DROP_UA,
               Referer: 'https://embed69.org/'
             },
-            signal: AbortSignal.timeout(2800)
+            signal: AbortSignal.timeout(5000)
           });
           if (!er.ok) return null;
+          const effectiveUrl = er.url || cand.url;
+          const effectiveReferer = cand.referer || (new URL(effectiveUrl).origin + '/');
           const eHtml = await er.text();
           const unpacked = unpackPackerCode(eHtml);
           if (!unpacked) return null;
@@ -164,16 +166,16 @@ async function extractEmbed69LatinoStreams(imdbId, isTv = false, season = 1, epi
             if (!rawCandidate.includes('.m3u8')) continue;
             const resolvedM3u8 = rawCandidate.startsWith('http')
               ? rawCandidate
-              : new URL(rawCandidate, cand.url).href;
+              : new URL(rawCandidate, effectiveUrl).href;
 
-            // Si es /stream/.../master.m3u8 recién firmado por flaswish.com o morencius.com, es 200 OK garantizado (ahorra ~800ms de roundtrip extra)
+            // Si es /stream/.../master.m3u8 recién firmado, es 200 OK garantizado (ahorra ~800ms de roundtrip extra)
             let isAlive = resolvedM3u8.includes('/stream/') || Boolean(hls4);
             if (!isAlive) {
               try {
                 const probe = await fetch(resolvedM3u8, {
                   method: 'GET',
-                  headers: { 'User-Agent': DROP_UA, Referer: cand.referer },
-                  signal: AbortSignal.timeout(1200)
+                  headers: { 'User-Agent': DROP_UA, Referer: effectiveReferer },
+                  signal: AbortSignal.timeout(2500)
                 });
                 if (probe.ok) {
                   const sample = await probe.text();
@@ -186,7 +188,7 @@ async function extractEmbed69LatinoStreams(imdbId, isTv = false, season = 1, epi
             if (!isAlive) continue;
 
             const b64Url = Buffer.from(resolvedM3u8, 'utf8').toString('base64url');
-            const b64Ref = Buffer.from(cand.referer, 'utf8').toString('base64url');
+            const b64Ref = Buffer.from(effectiveReferer, 'utf8').toString('base64url');
             const proxiedUrl = `/api/hls-proxy?b64=${b64Url}&ref64=${b64Ref}`;
             const isCam = Boolean(
               /cam|telesync|hdcam|ts-|-ts\.|camrip|hd-cam|cine/i.test(resolvedM3u8) ||
@@ -379,17 +381,14 @@ function cineflexStreamScannerPlugin() {
       const targetOrigin = new URL(targetUrl).origin + '/';
       const effectiveReferer = customReferer || targetOrigin;
 
-      const headers = {
-        'User-Agent': DROP_UA,
-        Referer: effectiveReferer
-      };
+      const headers = { 'User-Agent': DROP_UA, Referer: effectiveReferer };
       if (req.headers.range) {
         headers.Range = req.headers.range;
       }
 
       const upstream = await fetch(targetUrl, {
         headers,
-        signal: AbortSignal.timeout(10000)
+        signal: AbortSignal.timeout(30000)
       });
 
       res.setHeader('Access-Control-Allow-Origin', '*');
@@ -404,7 +403,7 @@ function cineflexStreamScannerPlugin() {
       const ct = upstream.headers.get('content-type') || '';
       if (targetUrl.includes('.m3u8') || ct.includes('mpegurl') || ct.includes('text')) {
         const text = await upstream.text();
-        const baseUrl = new URL(targetUrl);
+        const baseUrl = new URL(upstream.url || targetUrl);
         const ref64 = Buffer.from(effectiveReferer, 'utf8').toString('base64url');
         const rewritten = text
           .split(/\r?\n/)
@@ -618,15 +617,39 @@ function cineflexStreamScannerPlugin() {
     }
   };
 
+  const handleMusicSearchRequest = async (req, res) => {
+    try {
+      const reqUrl = new URL(req.url, 'http://localhost');
+      const q = (reqUrl.searchParams.get('q') || '').trim();
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      if (!q) {
+        res.end(JSON.stringify({ data: [] }));
+        return;
+      }
+      const upstream = await fetch(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=25`, {
+        headers: { 'User-Agent': DROP_UA },
+        signal: AbortSignal.timeout(7000)
+      });
+      const text = upstream.ok ? await upstream.text() : '{"data":[]}';
+      res.end(text);
+    } catch {
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ data: [] }));
+    }
+  };
+
   return {
     name: 'cineflex-stream-scanner',
     configureServer(server) {
       server.middlewares.use('/api/hls-proxy', handleHlsProxyRequest);
       server.middlewares.use('/api/scan-streams', handleScanRequest);
+      server.middlewares.use('/api/music-search', handleMusicSearchRequest);
     },
     configurePreviewServer(server) {
       server.middlewares.use('/api/hls-proxy', handleHlsProxyRequest);
       server.middlewares.use('/api/scan-streams', handleScanRequest);
+      server.middlewares.use('/api/music-search', handleMusicSearchRequest);
     }
   };
 }

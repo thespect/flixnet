@@ -24,25 +24,29 @@ export const MusicService = {
 
     const encoded = encodeURIComponent(trimmed);
 
-    const itunesTask = fetch(`https://itunes.apple.com/search?term=${encoded}&entity=song&limit=25`, {
+    const deezerEndpoint = import.meta.env?.DEV
+      ? `/api/music-search?q=${encoded}`
+      : `./api.php?action=music_search&q=${encoded}`;
+
+    const deezerTask = fetch(deezerEndpoint, {
       signal: AbortSignal.timeout(7000)
     })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (!data || !Array.isArray(data.results)) return [];
-        return data.results
-          .filter((item) => item.previewUrl && item.trackName)
+        if (!data || !Array.isArray(data.data)) return [];
+        return data.data
+          .filter((item) => item.preview && item.title)
           .map((item) => ({
-            id: `itunes_${item.trackId}`,
-            title: item.trackName,
-            artist: item.artistName || 'Artista desconocido',
-            album: item.collectionName || 'Sencillo',
-            artwork: (item.artworkUrl100 || '').replace('100x100bb', '600x600bb'),
-            audioUrl: item.previewUrl,
-            durationSec: Math.round((item.trackTimeMillis || 30000) / 1000),
-            durationText: formatMusicDuration(Math.round((item.trackTimeMillis || 30000) / 1000)),
-            ext: 'm4a',
-            sourceLabel: 'Apple Music Preview',
+            id: `deezer_${item.id}`,
+            title: item.title,
+            artist: item.artist?.name || 'Artista desconocido',
+            album: item.album?.title || 'Sencillo',
+            artwork: item.album?.cover_big || item.album?.cover_medium || item.artist?.picture_big || '',
+            audioUrl: item.preview,
+            durationSec: Number(item.duration || 30),
+            durationText: formatMusicDuration(item.duration || 30),
+            ext: 'mp3',
+            sourceLabel: 'MP3',
             isFullTrack: false
           }));
       })
@@ -72,15 +76,14 @@ export const MusicService = {
       })
       .catch(() => []);
 
-    const [itunesTracks, audiusTracks] = await Promise.all([itunesTask, audiusTask]);
+    const [deezerTracks, audiusTracks] = await Promise.all([deezerTask, audiusTask]);
 
-    // Prioriza pistas completas si coinciden con la búsqueda, intercalando resultados Apple Music
-    return [...itunesTracks, ...audiusTracks];
+    return [...deezerTracks, ...audiusTracks];
   },
 
   async downloadTrack(track) {
     if (!track?.audioUrl) return false;
-    const filename = `${sanitizeFilename(track.artist)} - ${sanitizeFilename(track.title)}.${track.ext || 'm4a'}`;
+    const filename = `${sanitizeFilename(track.artist)} - ${sanitizeFilename(track.title)}.mp3`;
 
     try {
       const res = await fetch(track.audioUrl, { signal: AbortSignal.timeout(25000) });

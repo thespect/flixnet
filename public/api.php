@@ -120,8 +120,8 @@ if ($action === 'proxy') {
 // MODO 1B: DESCARGA DIRECTA DE MÚSICA CON ATTACHMENT
 if ($action === 'music_download') {
     $targetUrl = isset($_GET['url']) ? trim($_GET['url']) : '';
-    $filename = isset($_GET['filename']) ? preg_replace('/[^a-zA-Z0-9._\-\s()]/', '', $_GET['filename']) : 'cancion.m4a';
-    if (empty($filename)) $filename = 'cancion.m4a';
+    $filename = isset($_GET['filename']) ? preg_replace('/[^a-zA-Z0-9._\-\s()]/', '', $_GET['filename']) : 'cancion.mp3';
+    if (empty($filename)) $filename = 'cancion.mp3';
     if (empty($targetUrl) || strpos($targetUrl, 'http') !== 0) {
         http_response_code(400);
         echo 'Missing url';
@@ -129,7 +129,7 @@ if ($action === 'music_download') {
     }
 
     $audioData = false;
-    $contentType = 'audio/mp4';
+    $contentType = 'audio/mpeg';
     if (function_exists('curl_init')) {
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_URL, $targetUrl);
@@ -153,6 +153,32 @@ if ($action === 'music_download') {
     header('Content-Disposition: attachment; filename="' . $filename . '"');
     header('Content-Length: ' . strlen($audioData));
     echo $audioData;
+    exit;
+}
+
+// MODO 1C: BÚSQUEDA DE MÚSICA MP3 (DEEZER)
+if ($action === 'music_search') {
+    header('Content-Type: application/json; charset=utf-8');
+    $q = isset($_GET['q']) ? trim($_GET['q']) : '';
+    if (empty($q)) {
+        echo json_encode(['data' => []]);
+        exit;
+    }
+    $url = 'https://api.deezer.com/search?q=' . urlencode($q) . '&limit=25';
+    $resp = false;
+    if (function_exists('curl_init')) {
+        $ch = curl_init();
+        curl_setopt($ch, CURLOPT_URL, $url);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 4);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 8);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+        curl_setopt($ch, CURLOPT_USERAGENT, $dropUa);
+        $resp = curl_exec($ch);
+        curl_close($ch);
+    }
+    echo $resp !== false ? $resp : json_encode(['data' => []]);
     exit;
 }
 
