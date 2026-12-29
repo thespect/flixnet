@@ -117,6 +117,45 @@ if ($action === 'proxy') {
     exit;
 }
 
+// MODO 1B: DESCARGA DIRECTA DE MÚSICA CON ATTACHMENT
+if ($action === 'music_download') {
+    $targetUrl = isset($_GET['url']) ? trim($_GET['url']) : '';
+    $filename = isset($_GET['filename']) ? preg_replace('/[^a-zA-Z0-9._\-\s()]/', '', $_GET['filename']) : 'cancion.m4a';
+    if (empty($filename)) $filename = 'cancion.m4a';
+    if (empty($targetUrl) || strpos($targetUrl, 'http') !== 0) {
+        http_response_code(400);
+        echo 'Missing url';
+        exit;
+    }
+
+    $audioData = false;
+    $contentType = 'audio/mp4';
+    if (function_exists('curl_init')) {
+        $ch = curl_init();
+        curl_setopt($ch, CURLOPT_URL, $targetUrl);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 25);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+        curl_setopt($ch, CURLOPT_USERAGENT, $dropUa);
+        $audioData = curl_exec($ch);
+        $ct = curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
+        if (!empty($ct)) $contentType = $ct;
+        curl_close($ch);
+    }
+    if ($audioData === false) {
+        http_response_code(502);
+        echo 'Download error';
+        exit;
+    }
+    header('Content-Type: ' . $contentType);
+    header('Content-Disposition: attachment; filename="' . $filename . '"');
+    header('Content-Length: ' . strlen($audioData));
+    echo $audioData;
+    exit;
+}
+
 // MODO 2: ESCANEO Y EXTRACCIÓN DIRECTA HLS (.m3u8) 100% EN ESPAÑOL LATINO
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');

@@ -13,6 +13,7 @@ import CastModal from './components/CastModal';
 import QuickLauncher from './components/QuickLauncher';
 import BrandHubs from './components/BrandHubs';
 import LiveChannels from './components/LiveChannels';
+import MusicHub from './components/MusicHub';
 import AdBlockModal from './components/AdBlockModal';
 import { forceUnlockAllScroll } from './utils/scrollLock';
 import { AdBlockerService } from './services/adBlockerService';
@@ -102,7 +103,7 @@ export default function App() {
       const cat = params.get('category');
       const query = params.get('q');
 
-      if (tab && ['home', 'movies', 'series', 'channels', 'brands', 'trending', 'mylist'].includes(tab)) {
+      if (tab && ['home', 'movies', 'series', 'channels', 'music', 'brands', 'trending', 'mylist'].includes(tab)) {
         setActiveTab(tab);
       }
       if (cat) {
@@ -276,7 +277,7 @@ export default function App() {
 
   // Empezar la búsqueda del título destacado antes de abrir el reproductor.
   useEffect(() => {
-    if (activeTab === 'channels' || playingMedia || selectedMovieForDetails || !featuredItem?.id) return;
+    if (activeTab === 'channels' || activeTab === 'music' || playingMedia || selectedMovieForDetails || !featuredItem?.id) return;
     const timer = setTimeout(() => {
       StreamScannerService.scanAllWorkingLinks(featuredItem, 1, 1).catch(() => {});
     }, 300);
@@ -365,6 +366,8 @@ export default function App() {
             </motion.div>
           ) : activeTab === 'channels' ? (
             <LiveChannels />
+          ) : activeTab === 'music' ? (
+            <MusicHub />
           ) : activeTab === 'mylist' ? (
             /* VISTA 2: MI LISTA */
             <motion.div

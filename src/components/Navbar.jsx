@@ -109,6 +109,7 @@ export default function Navbar({
     { id: 'movies', label: 'Películas' },
     { id: 'series', label: 'Series' },
     { id: 'channels', label: 'TV de cable' },
+    { id: 'music', label: 'Música' },
     { id: 'brands', label: 'Estudios' },
     { id: 'trending', label: 'Tendencias' },
     { id: 'mylist', label: 'Mi Lista', count: myListCount },
