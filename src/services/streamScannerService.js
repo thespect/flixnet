@@ -394,7 +394,7 @@ export const StreamScannerService = {
     const requests = endpoints.map(async (endpoint) => {
       const response = await fetch(endpoint, {
         headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(8000)
+        signal: AbortSignal.timeout(3000)
       });
       if (!response.ok || !response.headers.get('content-type')?.includes('json')) {
         throw new Error('Invalid response');

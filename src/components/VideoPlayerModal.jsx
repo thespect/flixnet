@@ -219,7 +219,7 @@ export default function VideoPlayerModal({
 
   const hasMediaUrl = Boolean(resolvedNativeUrl) && !selectedFallbackId;
   const isNativeServer = hasMediaUrl && failedStreamUrl !== resolvedNativeUrl;
-  const activeFallbackServer = (!isNativeServer && !isScanningLinks && fallbackEmbedServers.length > 0)
+  const activeFallbackServer = (!isNativeServer && fallbackEmbedServers.length > 0)
     ? (fallbackEmbedServers.find((s) => s.id === selectedFallbackId) || fallbackEmbedServers[0])
     : null;
   const serverName = activeFallbackServer
@@ -357,6 +357,12 @@ export default function VideoPlayerModal({
       cancelled = true;
     };
   }, [movie?.id, movie?.isTv, currentSeason, currentEpisode, scanAttempt]);
+
+  useEffect(() => {
+    if (!activeFallbackServer?.id || !isLoading) return;
+    const t = setTimeout(() => setIsLoading(false), 2500);
+    return () => clearTimeout(t);
+  }, [activeFallbackServer?.id, isLoading]);
 
   useEffect(() => {
     if (!movie?.id || movie.customUrl || !hasMediaUrl) return;
