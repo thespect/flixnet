@@ -1871,6 +1871,9 @@ export default function VideoPlayerModal({
               src={activeFallbackServer.embedUrl}
               title={activeFallbackServer.name}
               className="w-full h-full border-0 bg-black"
+              {...(activeFallbackServer.sandboxSafe
+                ? { sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation' }
+                : {})}
               allowFullScreen
               allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
               referrerPolicy="no-referrer-when-downgrade"
@@ -1883,7 +1886,7 @@ export default function VideoPlayerModal({
               <p className="text-sm font-semibold text-white">
                 {failedStreamUrl ? 'El servidor directo no pudo reproducir el video.' : 'No encontramos servidores disponibles para este título.'}
               </p>
-              <button onClick={handleReload} className="rounded-full bg-netflix-red px-4 py-2 text-sm font-semibold text-white">
+              <button onClick={handleReload} className="rounded-full bg-[#95FF50] px-5 py-2 text-sm font-bold text-black">
                 Reintentar
               </button>
             </div>
@@ -1903,7 +1906,7 @@ export default function VideoPlayerModal({
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 w-full sm:flex-1 min-w-0" aria-label="Servidores disponibles">
             {(directHlsStreams.length + fallbackEmbedServers.length) > 1 && (
               <button
-                className="px-3 py-1.5 rounded-full bg-netflix-red hover:bg-red-600 text-white text-xs font-bold shrink-0 flex items-center gap-1.5 shadow-lg shadow-red-900/30 active:scale-95 transition-all cursor-pointer"
+                className="px-3.5 py-1.5 rounded-full bg-[#95FF50] hover:bg-[#a6ff6b] text-black text-xs font-bold shrink-0 flex items-center gap-1.5 shadow-[0_0_18px_rgba(149,255,80,0.3)] active:scale-95 transition-all cursor-pointer"
                 onClick={() => {
                   if (!activeFallbackServer && directHlsStreams.length > 0) {
                     if (activeHlsIndex + 1 < directHlsStreams.length) {

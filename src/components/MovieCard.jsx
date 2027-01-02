@@ -54,36 +54,22 @@ export default function MovieCard({
         {/* Ambient Gradient Overlay on Poster */}
         <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/25 opacity-90 transition-opacity" />
 
-        {/* Top Badges: Audio Dub + Quality + Rating */}
+        {/* Top Badges: Audio Dub + Rating */}
         <div className="absolute top-2.5 inset-x-2.5 z-10 flex items-center justify-between pointer-events-none gap-1">
-          {/* Audio Tag: Latino Oficial */}
-          <div className="flex items-center gap-1 bg-black/55 backdrop-blur-md text-emerald-300 ring-1 ring-white/10 text-[9px] font-bold tracking-wide px-1.5 py-0.5 rounded-md">
-            <Volume2 className="w-2.5 h-2.5" />
-            <span>LATINO</span>
-          </div>
-
-          <div className="flex items-center space-x-1">
-            {isCam ? (
-              <span className="bg-amber-400/90 text-black text-[9px] font-bold px-1.5 py-0.5 rounded-md">
-                CAM CINE
-              </span>
-            ) : (
-              <span className="bg-[#09090f]/90 text-white/95 border border-white/20 text-[9px] font-black tracking-wider px-1.5 py-0.5 rounded-md">
-                4K HDR
-              </span>
-            )}
-            <span className="bg-black/55 backdrop-blur-md text-white ring-1 ring-white/10 text-[10px] font-semibold px-1.5 py-0.5 rounded-md flex items-center tabular-nums">
-              <Star className="w-2.5 h-2.5 text-amber-400 fill-amber-400 inline mr-0.5" />
-              {ratingScore}
-            </span>
-          </div>
+          <span className="bg-black/65 backdrop-blur-md text-[#95FF50] ring-1 ring-[#95FF50]/30 text-[9px] font-bold tracking-wide px-2 py-0.5 rounded-md">
+            {isCam ? 'CAM' : '4K LATINO'}
+          </span>
+          <span className="bg-black/65 backdrop-blur-md text-white ring-1 ring-white/10 text-[10px] font-semibold px-1.5 py-0.5 rounded-md flex items-center tabular-nums">
+            <Star className="w-2.5 h-2.5 text-amber-400 fill-amber-400 inline mr-0.5" />
+            {ratingScore}
+          </span>
         </div>
 
         {/* Progress bar if playback was recorded */}
         {movie.progressPercent > 0 && (
           <div className="absolute bottom-0 inset-x-0 h-1 bg-white/20 z-10 overflow-hidden">
             <div 
-              className="h-full bg-netflix-red transition-all duration-300"
+              className="h-full bg-[#95FF50] transition-all duration-300"
               style={{ width: `${Math.min(100, Math.max(4, movie.progressPercent))}%` }}
             />
           </div>

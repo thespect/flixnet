@@ -299,7 +299,7 @@ export const STREAM_PROVIDERS = [
     isNative: true,
     prefersNativeHls: true,
     isDirectHls: true,
-    sandboxSafe: true,
+    sandboxSafe: false,
     language: 'Español Latino Oficial (Dropload)',
     description: 'Servidor Dropload de alta velocidad con interfaz nativa y selector de idiomas.',
     getUrl: (id, isTv = false, season = 1, episode = 1, imdbId = null, lang = 'latino') => {
@@ -349,7 +349,7 @@ export const STREAM_PROVIDERS = [
     isNative: true,
     prefersNativeHls: true,
     isDirectHls: true,
-    sandboxSafe: true,
+    sandboxSafe: false,
     language: 'Español Latino (LAT) y Castellano (ESP)',
     description: 'Servidor dedicado a doblajes en Español Latino con extracción directa libre de anuncios.',
     getUrl: (id, isTv = false, season = 1, episode = 1, imdbId = null) => {
@@ -395,7 +395,7 @@ export const STREAM_PROVIDERS = [
     isNative: false,
     prefersNativeHls: false,
     isDirectHls: false,
-    sandboxSafe: true,
+    sandboxSafe: false,
     language: 'Español Castellano / Multi-Audio',
     description: 'Nodo alternativo en Español con amplia compatibilidad de títulos y series.',
     getUrl: (id, isTv = false, season = 1, episode = 1, imdbId = null) => {
@@ -483,7 +483,7 @@ export const STREAM_PROVIDERS = [
     isNative: false,
     prefersNativeHls: false,
     isDirectHls: false,
-    sandboxSafe: true,
+    sandboxSafe: false,
     language: 'Multi-Audio / Subtítulos Español',
     description: 'Servidor principal de ultra velocidad con selector de audio y subtítulos.',
     getUrl: (id, isTv = false, season = 1, episode = 1, imdbId = null) => {
@@ -504,7 +504,7 @@ export const STREAM_PROVIDERS = [
     isNative: false,
     prefersNativeHls: false,
     isDirectHls: false,
-    sandboxSafe: true,
+    sandboxSafe: false,
     language: 'Multi-Audio / Subtítulos Español',
     description: 'Reproducción rápida con cambio automático al siguiente episodio.',
     getUrl: (id, isTv = false, season = 1, episode = 1, imdbId = null) => {
@@ -525,7 +525,7 @@ export const STREAM_PROVIDERS = [
     isNative: false,
     prefersNativeHls: false,
     isDirectHls: false,
-    sandboxSafe: true,
+    sandboxSafe: false,
     language: 'Multi-Audio / Subtítulos Español',
     description: 'Servidor optimizado de carga rápida para películas y series.',
     getUrl: (id, isTv = false, season = 1, episode = 1, imdbId = null) => {
@@ -630,7 +630,7 @@ export const STREAM_PROVIDERS = [
     isNative: false,
     prefersNativeHls: false,
     isDirectHls: false,
-    sandboxSafe: true,
+    sandboxSafe: false,
     language: 'Multi-Audio / Subtítulos',
     description: 'Agregador clásico con múltiples mirrors activos.',
     getUrl: (id, isTv = false, season = 1, episode = 1, imdbId = null) => {
