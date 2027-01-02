@@ -81,8 +81,8 @@ export default function HeroBanner({
             transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
             className="max-w-2xl space-y-3.5 sm:space-y-4"
           >
-            <p className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-white/70">
-              <span className="w-1.5 h-1.5 rounded-full bg-netflix-red" />
+            <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-white/80">
+              <span className="w-2 h-2 rounded-full bg-[#95FF50] shadow-[0_0_10px_#95FF50]" />
               {movie.isTv ? 'Serie destacada' : 'Película destacada'}
             </p>
             <h1 className="cover-title text-balance text-4xl font-bold leading-[0.95] tracking-tight text-white sm:text-6xl lg:text-7xl">
@@ -92,7 +92,7 @@ export default function HeroBanner({
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.12] backdrop-blur-xl ring-1 ring-white/20 text-[11px] font-bold tracking-wide text-white">
                 4K DOLBY VISION
               </span>
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 ring-1 ring-emerald-400/35 text-[11px] font-bold text-emerald-300">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#95FF50]/15 ring-1 ring-[#95FF50]/40 text-[11px] font-bold text-[#95FF50]">
                 ESPAÑOL LATINO
               </span>
               {movie.vote_average > 0 && (
@@ -126,7 +126,7 @@ export default function HeroBanner({
                 whileHover={{ scale: 1.03 }}
                 whileTap={{ scale: 0.97 }}
                 onClick={() => onPlay(movie, 1, 1)}
-                className="bg-white hover:bg-white/90 flex items-center justify-center gap-2.5 px-6 sm:px-8 h-11 sm:h-12 rounded-full text-black font-bold text-sm sm:text-[15px] shadow-[0_12px_36px_rgba(255,255,255,0.28)] transition-all cursor-pointer"
+                className="theme-btn-primary flex items-center justify-center gap-2.5 px-6 sm:px-8 h-11 sm:h-12 rounded-full font-bold text-sm sm:text-[15px] shadow-[0_12px_36px_rgba(149,255,80,0.2)] transition-all cursor-pointer"
               >
                 <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-black shrink-0" />
                 <span>Reproducir</span>

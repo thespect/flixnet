@@ -144,12 +144,12 @@ export default function Navbar({
               onClick={() => { setActiveTab('home'); clearSearch(); }}
               className="flex items-center space-x-2 sm:space-x-2.5 cursor-pointer select-none group shrink-0 active:scale-95 transition-transform"
             >
-              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-netflix-red flex items-center justify-center ring-1 ring-white/20 shrink-0">
-                <Film className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#95FF50] flex items-center justify-center ring-1 ring-white/20 shrink-0 shadow-[0_0_20px_rgba(149,255,80,0.35)]">
+                <Film className="w-4 h-4 sm:w-5 sm:h-5 text-black" />
               </div>
               <div className={`${searchOpen || searchQuery ? 'hidden sm:flex' : 'flex'} items-center space-x-2`}>
                 <span className="logo-font text-[22px] sm:text-[28px] text-white tracking-[0.08em] leading-none">
-                  CINE<span className="text-netflix-red">FLEX</span>
+                  CINE<span className="text-[#95FF50]">FLEX</span>
                 </span>
               </div>
             </div>

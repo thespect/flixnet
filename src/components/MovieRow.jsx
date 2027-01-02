@@ -50,7 +50,7 @@ export default function MovieRow({
           onClick={onExplore}
           className={`flex items-center space-x-2.5 sm:space-x-3 min-w-0 ${onExplore ? 'cursor-pointer group/title' : ''}`}
         >
-          <span className="w-1 h-5 sm:h-6 rounded-full bg-gradient-to-b from-netflix-red to-rose-500 shrink-0 shadow-[0_0_12px_rgba(229,9,20,0.65)]" />
+          <span className="w-1 h-5 sm:h-6 rounded-full bg-[#95FF50] shrink-0 shadow-[0_0_12px_rgba(149,255,80,0.6)]" />
           {IconComponent && (
             <span className="w-7 h-7 rounded-lg bg-white/[0.07] ring-1 ring-white/10 flex items-center justify-center shrink-0">
               <IconComponent className="w-3.5 h-3.5 text-white/90" />

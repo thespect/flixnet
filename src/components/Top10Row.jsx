@@ -41,7 +41,7 @@ export default function Top10Row({
       {/* Editorial Header */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between">
         <div className="flex items-center space-x-2.5 sm:space-x-3 min-w-0">
-          <span className="px-2.5 py-0.5 rounded-md bg-gradient-to-r from-netflix-red to-rose-600 text-white text-[10px] font-black tracking-widest uppercase shrink-0 shadow-[0_0_16px_rgba(229,9,20,0.45)]">
+          <span className="px-2.5 py-0.5 rounded-md bg-[#95FF50] text-black text-[10px] font-black tracking-widest uppercase shrink-0 shadow-[0_0_16px_rgba(149,255,80,0.4)]">
             TOP 10
           </span>
           <h3 className="text-base sm:text-xl md:text-[22px] font-bold text-white/95 tracking-tight truncate">

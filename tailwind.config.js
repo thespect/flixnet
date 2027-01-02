@@ -8,6 +8,11 @@ export default {
   theme: {
     extend: {
       colors: {
+        cinejoy: {
+          lime: '#95FF50',
+          bg: '#080a0f',
+          surface: '#0f1219'
+        },
         netflix: {
           red: '#E50914',
           darkRed: '#B81D24',

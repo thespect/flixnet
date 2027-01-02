@@ -36,7 +36,7 @@ export default function MovieCard({
       {/* Poster Container with Specular Ambient Glow */}
       <div 
         onClick={() => onOpenDetails(movie)}
-        className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#0b0b12] ring-1 ring-white/10 transition-[box-shadow,transform] duration-300 shadow-[0_8px_24px_-8px_rgba(0,0,0,0.9)] group-hover:ring-white/35 group-hover:shadow-[0_18px_40px_-12px_rgba(0,0,0,0.95)]"
+        className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#0f1219] ring-1 ring-white/10 transition-[box-shadow,transform] duration-300 shadow-[0_8px_24px_-8px_rgba(0,0,0,0.9)] group-hover:ring-[#95FF50]/60 group-hover:shadow-[0_18px_40px_-12px_rgba(149,255,80,0.18)]"
       >
         <img 
           src={movie.poster_path} 
