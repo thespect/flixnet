@@ -298,7 +298,13 @@ export default function App() {
       <div className="min-h-screen bg-[#040407] text-white flex flex-col font-sans selection:bg-netflix-red selection:text-white relative overflow-x-clip">
         {/* Luz ambiental cinemática ligera (Oculta en móvil y durante reproducción para fluidez 60 FPS y ahorro de recursos) */}
         {!playingMedia && (
-          <div className="ambient-mesh fixed inset-0 pointer-events-none z-0 hidden lg:block" />
+          <div
+            className="fixed inset-0 pointer-events-none z-0"
+            style={{
+              background:
+                'radial-gradient(ellipse 85% 45% at 50% -5%, rgba(149, 255, 80, 0.08), transparent 65%), radial-gradient(circle at 85% 25%, rgba(56, 189, 248, 0.05), transparent 45%)'
+            }}
+          />
         )}
 
         {/* Navigation Header */}

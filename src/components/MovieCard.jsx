@@ -86,7 +86,7 @@ export default function MovieCard({
                   e.stopPropagation();
                   onPlay(movie, 1, 1);
                 }}
-                className="flex-1 h-9 px-3 rounded-full bg-white text-black hover:bg-white/85 flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer active:scale-95 transition-colors"
+                className="flex-1 h-9 px-3 rounded-full bg-[#95FF50] text-black hover:bg-[#a6ff6b] flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer active:scale-95 transition-colors shadow-[0_0_16px_rgba(149,255,80,0.3)]"
                 title="Reproducir ahora en 4K con Audio en Español Latino"
               >
                 <Play className="w-3.5 h-3.5 fill-black shrink-0" />

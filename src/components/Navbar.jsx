@@ -347,6 +347,31 @@ export default function Navbar({
           </div>
 
         </div>
+
+        {/* Mobile / Tablet Scrollable Navigation Pills */}
+        <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar px-3 pt-2 pb-0.5">
+          {navItems.map((item) => {
+            const isActive = activeTab === item.id && !searchQuery;
+            return (
+              <button
+                key={item.id}
+                onClick={() => { setActiveTab(item.id); clearSearch(); }}
+                className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 transition-colors flex items-center gap-1 cursor-pointer ${
+                  isActive
+                    ? 'bg-[#95FF50] text-black font-bold'
+                    : 'bg-white/[0.07] text-white/75 hover:text-white'
+                }`}
+              >
+                <span>{item.label}</span>
+                {item.count > 0 && (
+                  <span className={`text-[10px] font-bold px-1 rounded-full ${isActive ? 'bg-black text-[#95FF50]' : 'bg-white/15 text-white'}`}>
+                    {item.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </motion.nav>
 
       {/* Modal Guía de Instalación PWA para iOS, Android, Mac y Windows */}

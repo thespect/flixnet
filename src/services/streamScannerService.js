@@ -338,18 +338,8 @@ export const StreamScannerService = {
 
     const scanPromise = (async () => {
       try {
-        const [report, backups] = await Promise.all([
-          this.fetchBackendVerification(target.id, target.isTv, target.season, target.episode, target.imdbId),
-          this.fetchDirectHlsStreams(target.id, target.isTv, target.season, target.episode)
-        ]);
+        const report = await this.fetchBackendVerification(target.id, target.isTv, target.season, target.episode, target.imdbId);
         const streams = getDirectStreams(report);
-        const urls = new Set(streams.map((stream) => stream.rawUrl || stream.url));
-        for (const stream of backups.streams) {
-          const url = stream.rawUrl || stream.url;
-          if (urls.has(url)) continue;
-          streams.push(stream);
-          urls.add(url);
-        }
         const result = {
           tmdbId: movie.id,
           imdbId: report?.imdbId || target.imdbId,
@@ -402,21 +392,23 @@ export const StreamScannerService = {
       ])];
 
     const requests = endpoints.map(async (endpoint) => {
-      try {
-        const response = await fetch(endpoint, {
-          headers: { Accept: 'application/json' },
-          signal: AbortSignal.timeout(15000)
-        });
-        if (!response.ok || !response.headers.get('content-type')?.includes('json')) return null;
-        const data = await response.json();
-        return data?.ok ? data : null;
-      } catch {
-        return null;
+      const response = await fetch(endpoint, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(8000)
+      });
+      if (!response.ok || !response.headers.get('content-type')?.includes('json')) {
+        throw new Error('Invalid response');
       }
+      const data = await response.json();
+      if (!data?.ok) throw new Error('Scan not ok');
+      return data;
     });
 
-    const reports = (await Promise.all(requests)).filter(Boolean);
-    if (!reports.length) return null;
-    return { ...reports[0], latinoDirectStreams: reports.flatMap(getDirectStreams) };
+    try {
+      const fastest = await Promise.any(requests);
+      return { ...fastest, latinoDirectStreams: getDirectStreams(fastest) };
+    } catch {
+      return null;
+    }
   }
 };

@@ -194,7 +194,7 @@ export default function VideoPlayerModal({
   const activeImdbForEmbed = scannedImdbId || effectiveImdbId || KNOWN_IMDB_IDS[movie?.id] || null;
   const fallbackEmbedServers = React.useMemo(() => {
     if (!movie?.id) return [];
-    return STREAM_PROVIDERS
+    const list = STREAM_PROVIDERS
       .filter((p) => p.id !== 'native_hls_4k' && p.id !== 'auto_smart_latino')
       .map((p) => {
         const url = typeof p.getUrl === 'function'
@@ -203,6 +203,8 @@ export default function VideoPlayerModal({
         return url ? { ...p, embedUrl: url } : null;
       })
       .filter(Boolean);
+    // Prioriza servidores 100% libres de popups (sandboxSafe) y carga rápida primero
+    return list.sort((a, b) => Number(Boolean(b.sandboxSafe)) - Number(Boolean(a.sandboxSafe)));
   }, [movie?.id, movie?.isTv, currentSeason, currentEpisode, activeImdbForEmbed]);
 
   const isHlsStream = Boolean(
